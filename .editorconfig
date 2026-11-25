@@ -1,0 +1,27 @@
+# 播播熊 编辑器约定
+# 只描述本仓库现在实际的写法，不引入新风格（避免一次刷出上百行无关 diff）。
+root = true
+
+[*]
+end_of_line = crlf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+
+[*.cs]
+charset = utf-8-bom
+# 中文 Windows + PowerShell 链路上 BOM 是刚需（全局日志 PIT-055 / PIT-116）
+
+[*.{csproj,props,targets,sln,xml,config}]
+charset = utf-8-bom
+indent_size = 2
+
+[*.{json,js,css,html}]
+charset = utf-8
+indent_size = 2
+# 页面模板刻意不带 BOM：它们会被原样注入 WebView2（WebAssets.Get 另有防御性剥离）
+
+[*.md]
+charset = utf-8-bom
+trim_trailing_whitespace = false
+max_line_length = off

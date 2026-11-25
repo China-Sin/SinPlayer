@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>播播熊</AssemblyName>
+    <RootNamespace>SimpleVideo</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Product>播播熊</Product>
+    <AssemblyTitle>播播熊</AssemblyTitle>
+    <Description>播播熊 - 悬浮视频浏览器</Description>
+    <ApplicationIcon>bobobear.ico</ApplicationIcon>
+    <PublishSingleFile>false</PublishSingleFile>
+    <!-- 版本号（唯一真源）：每改一轮代码，修订位 +1，并在
+         05-项目日志\项目登记与总结.md 的「版本记录」表里登记这一版改了什么。
+         这个值会自动出现在：窗口标题栏、托盘提示、init.log 首行、诊断面板标题、自检快照首行
+        （读法见 AppVersion.cs）。排查问题先对版本，再谈现象。 -->
+    <Version>2026.11.25.3</Version>
+    <!-- 静态代码分析：只开框架自带的 CA 规则集，默认严重度不改，先拿信息不改行为 -->
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
+  </PropertyGroup>
+  <!-- WebView2 的 Common.targets 会无条件给工程加上 WPF 程序件引用（第 127~131 行），
+       这就是那条挂了很久的 MSB3277（WindowsBase 4.0 vs 5.0）的来源，发布产物里也多了 3 个用不到的 Wpf 文件。
+       本工程只用 WinForms 控件，所以在解析引用前把它摘掉。 -->
+  <Target Name="DropWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition=" '%(Filename)' == 'Microsoft.Web.WebView2.Wpf' " />
+    </ItemGroup>
+  </Target>
+  <!-- 页面侧静态模板：CSS / HTML 从 C# 字符串里搬出来放这里，编成嵌入资源随 exe 走，
+         运行时由 WebAssets.cs 按文件名取用（占位符 @@NAME@@）。 -->
+  <ItemGroup>
+    <EmbeddedResource Include="web\**\*.css" />
+    <EmbeddedResource Include="web\**\*.html" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+  <!--  P1-14: 允许单元测试工程访问 internal 类型（DanmakuService / ResumeStore / AppConfig.Normalize）。
+        仅影响编译期可见性，不进入发布产物。 -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>SimpleVideo.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="摸鱼.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="可怜.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="哭泣.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="bobobear.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="bobobear.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+</Project>

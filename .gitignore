@@ -1,0 +1,29 @@
+# .NET build outputs
+[Bb]in/
+[Oo]bj/
+publish/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Runtime & user data (never commit)
+config.json
+config.json.bak
+config.json.tmp
+labels.json
+labels.json.bak
+labels.json.tmp
+resume.json
+resume.json.tmp
+*.log
+data/
+*.WebView2/
+
+# Archives & editors
+*.zip
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
