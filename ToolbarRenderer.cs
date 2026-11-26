@@ -391,8 +391,8 @@ namespace SimpleVideo
       svSetHkGuard(false);
     }}
   }};
-  // 统一同步收藏夹下拉展开状态 —— 点到播播熊窗口外时网页收不到事件，C# 据此决定是否收起浮层
-  window.svSyncFloatState=function(){{ try{{ var w=document.getElementById('sv_label_wrap'); var on=!!(w&&w.classList.contains('open')); window.svApi.float_state(on?'1':'0'); }}catch(e){{}} }};
+  // 兼容旧调用壳（更多与收藏均已改为模态弹窗，由 Deactivate -> CloseAllPopups 统一收起）
+  window.svSyncFloatState=function(){{}};
   window.svShowMenu=function(tab){{
     var m=document.getElementById('sv_menu'); if(!m) return;
     if(m.style.display==='flex' && !tab){{ window.svHideMenu(); return; }}

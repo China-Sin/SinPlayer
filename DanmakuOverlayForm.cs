@@ -177,12 +177,17 @@ namespace SimpleVideo
             }
         }
 
-        private void ShowNoActivate()
+        internal void ShowNoActivate()
         {
-            if (this.Visible) return;
-            NativeMethods.ShowWindow(this.Handle, NativeMethods.SW_SHOWNOACTIVATE);
-            ApplyTransparent();
-            EnsureD2DBound();
+            if (IsDisposed) return;
+            if (!this.Visible)
+            {
+                NativeMethods.ShowWindow(this.Handle, NativeMethods.SW_SHOWNOACTIVATE);
+                ApplyTransparent();
+                EnsureD2DBound();
+            }
+            bool en = _isLiveMode ? config.live_danmaku.enabled : config.danmaku.enabled;
+            if (en && !_tickTimer.Enabled) _tickTimer.Start();
         }
 
         protected override void OnShown(EventArgs e)
@@ -238,7 +243,7 @@ namespace SimpleVideo
 
         public void SetEnabled(bool enabled)
         {
-            config.danmaku.enabled = enabled; config.Save();
+            config.danmaku.enabled = enabled;
             if (_isLiveMode) return;
             if (enabled) { UpdateGeometry(); ShowNoActivate(); _tickTimer.Start(); }
             else { _tickTimer.Stop(); ClearAll(); this.Hide(); }
@@ -249,7 +254,7 @@ namespace SimpleVideo
         public void SetPosition(string pos)
         {
             if (pos != POSITION_TOP && pos != POSITION_MIDDLE && pos != POSITION_BOTTOM) return;
-            config.danmaku.position = pos; config.Save();
+            config.danmaku.position = pos;
             if (_isLiveMode) return;
             _position = pos;
             if (config.danmaku.enabled || this.Visible) UpdateGeometry();
@@ -258,7 +263,7 @@ namespace SimpleVideo
         public void SetDuration(int sec)
         {
             sec = Math.Max(5, Math.Min(15, sec));
-            config.danmaku.duration = sec; config.Save();
+            config.danmaku.duration = sec;
             if (!_isLiveMode)
             {
                 if (sec == _durSec) return;
@@ -269,7 +274,7 @@ namespace SimpleVideo
 
         public void SetLiveEnabled(bool enabled, bool isLive)
         {
-            config.live_danmaku.enabled = enabled; config.Save();
+            config.live_danmaku.enabled = enabled;
             _isLiveMode = isLive;
             if (!isLive) return;
             _position = config.live_danmaku.position ?? "top";
@@ -281,14 +286,14 @@ namespace SimpleVideo
         public void SetLivePosition(string pos)
         {
             if (pos != POSITION_TOP && pos != POSITION_MIDDLE && pos != POSITION_BOTTOM) return;
-            config.live_danmaku.position = pos; config.Save();
+            config.live_danmaku.position = pos;
             if (_isLiveMode) { _position = pos; UpdateGeometry(); }
         }
 
         public void SetLiveDuration(int sec)
         {
             sec = Math.Max(5, Math.Min(15, sec));
-            config.live_danmaku.duration = sec; config.Save();
+            config.live_danmaku.duration = sec;
             if (!_isLiveMode) return;
             if (sec == _durSec) return;
             _durSec = sec;
@@ -586,9 +591,12 @@ namespace SimpleVideo
         {
             if (disposing)
             {
+                try { _tickTimer?.Stop(); _tickTimer?.Dispose(); } catch { }
+                try { _keepTopTimer?.Stop(); _keepTopTimer?.Dispose(); } catch { }
                 try { _d2d?.Dispose(); _d2d = null; } catch { }
                 try { _dmPath?.Dispose(); } catch { }
-                try { _gdiFontFamily?.Dispose(); } catch { }
+                try { _gdiFontFamily?.Dispose(); _gdiFontFamily = null; } catch { }
+                try { _font?.Dispose(); _font = null; } catch { }
             }
             base.Dispose(disposing);
         }
@@ -670,11 +678,8 @@ namespace SimpleVideo
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            try { _tickTimer?.Stop(); _tickTimer?.Dispose(); } catch { }
-            try { _keepTopTimer?.Stop(); _keepTopTimer?.Dispose(); } catch { }
-            try { _d2d?.Dispose(); _d2d = null; } catch { }
-            try { _gdiFontFamily?.Dispose(); _gdiFontFamily = null; } catch { }
-            try { _font?.Dispose(); } catch { }
+            try { _tickTimer?.Stop(); } catch { }
+            try { _keepTopTimer?.Stop(); } catch { }
             base.OnFormClosing(e);
         }
     }

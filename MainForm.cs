@@ -237,8 +237,6 @@ namespace SimpleVideo
             // 避免回调超 300ms 被系统摘钩 → 快捷键延迟/连按只生效一次）
             hotkeys = new HotkeyManager(config.hotkeys, this);
             hotkeys.OnAction += OnHotkey;
-            // FIX-20260915h: 点到播播熊窗口之外时收起「更多」等浮层
-            hotkeys.OutsideClick += OnOutsideClick;
 
             configSaveTimer = new System.Windows.Forms.Timer { Interval = 500 };
             configSaveTimer.Tick += (s, e) => { configSaveTimer.Stop(); config.Save(); };
@@ -326,6 +324,9 @@ namespace SimpleVideo
                         if (danmakuOverlay == null) return;
                         bool en = _isLive ? config.live_danmaku.enabled : config.danmaku.enabled;
                         if (!en) return;
+                        // 非视频/非直播页（搜索页、首页等）本就应隐藏弹幕层，看门狗不要把刚藏掉的层拉回来
+                        bool hasMedia = _isLive || !string.IsNullOrEmpty(currentDanmakuKey);
+                        if (!hasMedia) return;
                         if (_toolbarHoverHidden && (DateTime.Now - _lastToolbarHoverAt).TotalMilliseconds > 1500)
                         {
                             if (_modalOpen) return;
@@ -334,21 +335,18 @@ namespace SimpleVideo
                             _toolbarHoverHidden = false;
                             try
                             {
-                                if (!danmakuOverlay.Visible)
-                                {
-                                    try { danmakuOverlay.Show(); NativeMethods.ShowWindow(danmakuOverlay.Handle, NativeMethods.SW_SHOWNOACTIVATE); } catch { try { danmakuOverlay.Show(); } catch {} }
-                                }
+                                if (!danmakuOverlay.Visible) danmakuOverlay.ShowNoActivate();
                             } catch {}
                             // 同时兜底：若 C# livePoll 检测到 DOM 丢失，也触发一次 Poll
                             if (_isLive) _ = PollLiveDanmaku();
                         }
                         else if (en && !danmakuOverlay.Visible && !_toolbarHoverHidden && !_modalOpen)
                         {
-                            // 非悬停却隐藏（如异常 Hide），2s 后自动恢复
+                            // 非悬停却隐藏（如异常 Hide），2s 后自动恢复（无焦点显示，不抢游戏前台）
                             if ((DateTime.Now - _lastToolbarHoverAt).TotalMilliseconds > 2000)
                             {
                                 Log("overlay watchdog: restore visible");
-                                try { danmakuOverlay.Show(); NativeMethods.ShowWindow(danmakuOverlay.Handle, NativeMethods.SW_SHOWNOACTIVATE); } catch { try { danmakuOverlay.Show(); } catch {} }
+                                try { danmakuOverlay.ShowNoActivate(); } catch {}
                             }
                         }
                     } catch {}
@@ -741,7 +739,18 @@ namespace SimpleVideo
             this.Show();
             hidden = false;
             if (this.WindowState == FormWindowState.Minimized) this.WindowState = FormWindowState.Normal;
-            Log("restore(" + reason + ") state=" + this.WindowState + " visible=" + this.Visible + " topmost=" + config.on_top);
+            // 统一同步沉浸/边框/鼠标穿透与页内样式（按 9、托盘双击、二次启动三条唤回路径保持一致）
+            try
+            {
+                this.FormBorderStyle = immersive ? FormBorderStyle.None : FormBorderStyle.Sizable;
+                SetClickThrough(immersive);
+                if (immersive && config.mouse_hole_radius > 0) StartHoleTimer();
+                else { StopHoleTimer(); ClearHole(); }
+                if (immersive) ImmersiveManager.EnsureImmersive(this, "restore:" + reason);
+                else ImmersiveManager.RemoveImmersive(this, "restore:" + reason);
+            }
+            catch { }
+            Log("restore(" + reason + ") state=" + this.WindowState + " visible=" + this.Visible + " topmost=" + config.on_top + " imm=" + immersive);
             EnsureTopMost();
             this.Activate();
             try
@@ -751,7 +760,6 @@ namespace SimpleVideo
                 if (!this.TopMost) NativeMethods.SetWindowPos(this.Handle, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_SHOWWINDOW);
             }
             catch { }
-            if (immersive && config.mouse_hole_radius > 0) StartHoleTimer();
         }
 
         // v2026.9.20.2: 删除 GrabMouseBack()（「接管鼠标」release_mouse 热键整体下线）。
@@ -1007,31 +1015,6 @@ namespace SimpleVideo
                 ReleaseJsSlot();
                 DrainJsQueue();
             }
-        }
-
-        // FIX-20260915h: 浮层（更多菜单）是否展开。由页面 float_state 消息维护。
-        private bool _floatOpen = false;
-
-        /// <summary>
-        /// 鼠标点在播播熊窗口之外时触发（来自 HotkeyManager 的低级鼠标钩子）。
-        /// 网页的 document mousedown 只在页面内有效，点到桌面/游戏/别的程序时页面收不到事件，
-        /// 菜单就会一直挂着；这里补上"点外面就收起"。
-        /// 只在浮层确实开着时才发脚本 —— 打游戏时鼠标点击很频繁，不能每次都去占 JS 闸门。
-        /// </summary>
-        private void OnOutsideClick()
-        {
-            if (!_floatOpen) return;
-            try
-            {
-                if (!IsHandleCreated || IsDisposed) return;
-                BeginInvoke((Action)(() =>
-                {
-                    if (!_floatOpen) return;
-                    _floatOpen = false;
-                    RunJs("try{window.svCloseFloats&&window.svCloseFloats();}catch(e){}", 0, true);
-                }));
-            }
-            catch { }
         }
 
         private void SaveGeometry()

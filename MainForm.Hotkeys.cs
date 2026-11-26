@@ -133,16 +133,26 @@ namespace SimpleVideo
 
         private void AdjustSpeed(double delta)
         {
-            _playbackRateLocked = true;
             double next = System.Math.Round((_playbackRate + delta) * 2.0) / 2.0;
             if (next < 0.5) next = 0.5;
             if (next > 16.0) next = 16.0;
             _playbackRate = next;
+            bool isNormal = System.Math.Abs(_playbackRate - 1.0) < 0.01;
+            _playbackRateLocked = !isNormal;
             string rateStr = _playbackRate.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-            try { InitLog.Write("speed -> " + rateStr + "x"); } catch { }
-            RunJs("(function(){if(window.svSetSpeed)window.svSetSpeed(" + rateStr + ");else{var v=" + VideoPickJs + ";if(v){try{v.playbackRate=" + rateStr + ";}catch(e){}}}"
-                + "if(window.svToast)window.svToast(" + JsonSerializer.Serialize("倍速 " + rateStr + "x")
-                + "," + GetToastDur() + ",'speed');})()");
+            try { InitLog.Write("speed -> " + rateStr + "x" + (isNormal ? " (unlocked)" : " (locked)")); } catch { }
+            if (isNormal)
+            {
+                // 减回 1.0x 时解除强制锁定，避免后续在 B 站播放器里手动选倍速被 ratechange 弹回 1.0x
+                RunJs("(function(){if(window.svUnlockSpeed)window.svUnlockSpeed();else{window.__svSpeed=1;window.__svSpeedLocked=false;var v=" + VideoPickJs + ";if(v){try{v.playbackRate=1;}catch(e){}}}"
+                    + "if(window.svToast)window.svToast('倍速 1x'," + GetToastDur() + ",'speed');})()");
+            }
+            else
+            {
+                RunJs("(function(){if(window.svSetSpeed)window.svSetSpeed(" + rateStr + ");else{var v=" + VideoPickJs + ";if(v){try{v.playbackRate=" + rateStr + ";}catch(e){}}}"
+                    + "if(window.svToast)window.svToast(" + JsonSerializer.Serialize("倍速 " + rateStr + "x")
+                    + "," + GetToastDur() + ",'speed');})()");
+            }
         }
 
         internal void PushPlaybackSpeed()

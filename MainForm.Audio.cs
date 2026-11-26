@@ -35,7 +35,8 @@ namespace SimpleVideo
         private bool _audioLabelsSeen;    // 已经拿到过带设备名的列表，之后取列表不必再借麦克风
         private bool _micWanted;          // 是否允许该源使用麦克风：读设备名 + 保住 setSinkId 的隐式授权
         private bool _stubRetried;        // 「只拿到占位表」后的那一次重试，一分钟内不做第二回
-        private bool _micRestored;        // 启动补授权只做一次，别每次导航都刷一遍日志
+        // 按 origin 记录已补授权的域，避免从 www.bilibili.com 切到 live.bilibili.com 时漏补授权
+        private readonly HashSet<string> _micRestoredOrigins = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// 授权麦克风并留在 profile 里（文档：SetPermissionState 的效果跨会话保留）。
@@ -152,28 +153,69 @@ namespace SimpleVideo
         }
 
         /// <summary>
-        /// deviceId 是按 origin 加盐的串，profile（data\）换了或重新加盐后旧 id 会失效，
-        /// 表现是「选了设备却没声音变化」。设备名是给人看的、跨 profile 仍可对齐，这里按名字自愈一次。
+        /// 按当前 origin 解析本页可用的加盐 deviceId。
+        /// Chromium 对不同子域（如 www.bilibili.com / search.bilibili.com / live.bilibili.com）分别加盐，
+        /// 若全局只存一份 id 并在跳转时互覆，切回主站开播前 3 秒必然连续 SINKFAIL(NotFoundError)。
+        /// </summary>
+        internal static string ResolveAudioSinkId(AppConfig cfg, string origin)
+        {
+            if (cfg == null) return "";
+            bool hasTarget = !string.IsNullOrEmpty(cfg.audio_sink_name) || !string.IsNullOrEmpty(cfg.audio_sink_id);
+            if (!hasTarget) return "";
+            if (!string.IsNullOrEmpty(origin) && cfg.audio_sink_ids != null
+                && cfg.audio_sink_ids.TryGetValue(origin, out string mapped) && !string.IsNullOrEmpty(mapped))
+                return mapped;
+            // 仅在尚未建立任何分域映射（老配置首次升级）时回退顶层 audio_sink_id；
+            // 若已有其它域的映射而当前域暂无，先返回空串等待本域枚举后按 audio_sink_name 精准映射，绝不跨源乱塞
+            if (cfg.audio_sink_ids == null || cfg.audio_sink_ids.Count == 0)
+                return cfg.audio_sink_id ?? "";
+            return "";
+        }
+
+        /// <summary>
+        /// deviceId 是按 origin 加盐的串，不同子域或 profile（data\）换盐后旧 id 会失效。
+        /// 设备名跨 origin / 跨 profile 仍可对齐，这里按当前 origin 独立自愈并存入 audio_sink_ids[origin]，
+        /// 不再覆盖其它子域已经对上的 id。
         /// </summary>
         private void AudioTryRemapByName()
         {
             try
             {
-                string id = config.audio_sink_id ?? "";
+                if (config == null) return;
+                if (config.audio_sink_ids == null) config.audio_sink_ids = new Dictionary<string, string>();
+                string origin = AudioOrigin();
                 string name = config.audio_sink_name ?? "";
-                if (id.Length == 0) return;                            // 「跟随系统默认」没有可自愈的对象
-                foreach (var d in _audioDevs) if (d.id == id) return;   // 旧 id 仍在表里，什么都不用做
+                string curId = ResolveAudioSinkId(config, origin);
+                if (curId.Length == 0 && name.Length == 0) return; // 「跟随系统默认」无需自愈
+
+                if (curId.Length > 0)
+                {
+                    foreach (var d in _audioDevs)
+                    {
+                        if (d.id != curId) continue;
+                        // 本域已命中：若尚未记入分域表，顺手落盘避免后续被其它子域干扰
+                        if (!string.IsNullOrEmpty(origin) && (!config.audio_sink_ids.TryGetValue(origin, out string ex) || ex != curId))
+                        {
+                            config.audio_sink_ids[origin] = curId;
+                            ScheduleConfigSave();
+                        }
+                        return;
+                    }
+                }
+                if (name.Length == 0) return;
                 for (int i = 0; i < _audioDevs.Count; i++)
                 {
                     if (AudioDeviceLabel(i) != name) continue;
-                    config.audio_sink_id = _audioDevs[i].id ?? "";
-                    if (config.audio_sink_id.Length == 0) return;
+                    string newId = _audioDevs[i].id ?? "";
+                    if (newId.Length == 0) return;
+                    if (!string.IsNullOrEmpty(origin)) config.audio_sink_ids[origin] = newId;
+                    if (string.IsNullOrEmpty(config.audio_sink_id)) config.audio_sink_id = newId;
                     ScheduleConfigSave();
-                    Log("audio 重映射 deviceId（旧 id 已失效，按名字对上） -> " + name);
+                    Log("audio 映射 deviceId(" + (origin ?? "?") + ") -> " + name);
                     PushAudioSink("remap");
                     return;
                 }
-                Log("audio 旧 deviceId 不在列表且名字也对上不了：" + name + "（需要在「输出设备」里重选）");
+                Log("audio 旧 deviceId 不在列表且名字也对不上：" + name + "（需要在「输出设备」里重选）");
             }
             catch (Exception ex) { Log("audio remap ERR: " + ex.Message); }
         }
@@ -222,13 +264,15 @@ namespace SimpleVideo
                 name = AudioDeviceLabel(i);
                 if (id.Length == 0) name = "";   // 页面偶尔会给空 deviceId，这种等同于「跟随默认」
             }
+            if (config.audio_sink_ids == null) config.audio_sink_ids = new Dictionary<string, string>();
+            config.audio_sink_ids.Clear(); // 切换了目标设备，清空旧设备在各子域的映射缓存
             config.audio_sink_id = id;
             config.audio_sink_name = name;
+            string origin = AudioOrigin();
+            if (id.Length > 0 && !string.IsNullOrEmpty(origin)) config.audio_sink_ids[origin] = id;
             ScheduleConfigSave();
-            Log("audio sink -> " + (id.Length == 0 ? "DEFAULT（跟随系统）" : (name + " idlen=" + id.Length)));
+            Log("audio sink -> " + (id.Length == 0 ? "DEFAULT（跟随系统）" : (name + " idlen=" + id.Length + " origin=" + (origin ?? "?"))));
             // 选了具体设备就必须让麦克风授权留着：它是 setSinkId 的隐式同意（见类注释第 2、3 条）。
-            // 回「跟随系统默认」时**不再自动收回** —— 一收连 enumerateDevices 都退化成占位表，
-            // 列表直接空掉（v2026.10.10.8 实测）。要撤授权请用弹窗里的「收回麦克风授权」。
             if (id.Length > 0) AudioGrantMic("sink selected");
             PushAudioSink("pick");
             ShowToast(id.Length == 0 ? "输出：跟随系统默认" : ("输出：" + name), "volume");
@@ -249,23 +293,34 @@ namespace SimpleVideo
             try
             {
                 if (config == null) return;
+                string origin = AudioOrigin();
+                string sinkId = ResolveAudioSinkId(config, origin);
+                string sinkName = config.audio_sink_name ?? "";
+                // 当前子域尚未映射出专属 id 但已指定了目标设备名时，主动触发一次无感枚举以尽快对齐，
+                // 不再等 3 秒启动定时器，也避免拿其它子域的 id 去触发 NotFoundError
+                if (sinkId.Length == 0 && sinkName.Length > 0 && reason != "remap")
+                {
+                    RequestAudioEnum(false);
+                    return;
+                }
                 RunJs("(function(){if(window.svAudioSetWant){try{window.svAudioSetWant("
-                    + JsonSerializer.Serialize(config.audio_sink_id ?? "") + ","
-                    + JsonSerializer.Serialize(config.audio_sink_name ?? "") + ","
+                    + JsonSerializer.Serialize(sinkId) + ","
+                    + JsonSerializer.Serialize(sinkName) + ","
                     + JsonSerializer.Serialize(reason ?? "") + ");}catch(e){}}})()");
             }
             catch (Exception ex) { Log("audio push ERR: " + ex); }
         }
 
-        /// <summary>启动时若配置里存着具体设备，先把麦克风授权补回来，否则重启后 setSinkId 没有隐式同意。</summary>
+        /// <summary>若配置里存着具体设备，按当前 origin 补回麦克风授权（各子域各自补一次，不重复刷日志）。</summary>
         internal void AudioRestoreMicIfNeeded(string reason)
         {
             try
             {
                 if (config == null) return;
-                if (string.IsNullOrEmpty(config.audio_sink_id)) return;
-                if (_micRestored) return;
-                _micRestored = true;
+                if (string.IsNullOrEmpty(config.audio_sink_id) && string.IsNullOrEmpty(config.audio_sink_name)) return;
+                string origin = AudioOrigin();
+                if (string.IsNullOrEmpty(origin)) return;
+                if (!_micRestoredOrigins.Add(origin)) return;
                 AudioGrantMic("restore on " + reason);
             }
             catch (Exception ex) { Log("audio restore ERR: " + ex.Message); }

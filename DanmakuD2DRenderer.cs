@@ -211,8 +211,13 @@ namespace SimpleVideo
         public void SetFont(Font font)
         {
             if (font == null) throw new ArgumentNullException(nameof(font));
+            var oldFamily = _fontFamily;
             _font = font;
             _fontFamily = font.FontFamily;
+            if (oldFamily != null && !ReferenceEquals(oldFamily, _fontFamily))
+            {
+                try { oldFamily.Dispose(); } catch { }
+            }
             _fontStyle = (int)font.Style;
             _emSize = font.Unit == GraphicsUnit.Pixel ? font.Size : (font.SizeInPoints * 96f / 72f);
             _fontHeight = font.Height;
@@ -431,7 +436,7 @@ namespace SimpleVideo
             _measurePath.AddString(sp.Text, _fontFamily, _fontStyle, _emSize, new PointF(4f, 2f), StringFormat.GenericDefault);
             RectangleF bounds = _measurePath.GetBounds();
             int w = Math.Min(4096, Math.Max(8, (int)Math.Ceiling(Math.Max(bounds.Right, bounds.Width) + 8f)));
-            int h = Math.Max(12, _fontHeight + 6);
+            int h = Math.Min(512, Math.Max(12, Math.Max(_fontHeight + 6, (int)Math.Ceiling(bounds.Bottom + 4f))));
             sp.Width = w;
             sp.Height = h;
 

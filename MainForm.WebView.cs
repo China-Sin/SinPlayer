@@ -429,6 +429,12 @@ window.svApi = {
       window.__svSpeedLocked = true;
       window.svEnsureSpeed();
     };
+    window.svUnlockSpeed = function(){
+      window.__svSpeed = 1.0;
+      window.__svSpeedLocked = false;
+      var v = pickVid();
+      if(v){ try{ v.playbackRate = 1.0; }catch(e){} }
+    };
     setInterval(function(){ try{ window.svEnsureSpeed(); }catch(e){} }, 1500);
   })();
 
@@ -454,8 +460,8 @@ window.svApi = {
                         case "audio_pick": try { AudioPick(GetArg(msg, 0)); } catch (Exception exa) { Log("audio_pick ERR: " + exa.Message); } break;
                         case "audio_devs": try { AudioDevicesFromJs(GetArg(msg, 0), GetArg(msg, 1), GetArg(msg, 2)); } catch (Exception exa) { Log("audio_devs ERR: " + exa.Message); } break;
                         case "audio_diag": try { AudioDiag(GetArg(msg, 0)); } catch (Exception exa) { Log("audio_diag ERR: " + exa.Message); } break;
-                    // FIX-20260915h: 记录浮层（更多菜单）展开状态
-                    case "float_state": _floatOpen = (GetArg(msg, 0) == "1"); break;
+                    // 更多与收藏均已升级为模态弹窗（由 Deactivate -> CloseAllPopups 统一收起），保留兼容壳
+                    case "float_state": break;
                     // FIX-20260915b: 页内轮询发现工具栏 DOM 被页面重建干掉时，走这里强制重注入
                     case "toolbar_lost": Log("toolbar lost -> reinject"); try { toolbarRenderer?.InvalidateInjectSignature(); } catch { } InjectToolbarForce(); break;
                     case "navigate": Navigate(GetArg(msg, 0)); break;
@@ -476,6 +482,7 @@ window.svApi = {
                             string p = GetArg(msg, 0);
                             Log("danmaku position -> " + p);
                             danmakuOverlay?.SetPosition(p);
+                            ScheduleConfigSave();
                             RunJs("(function(){if(window.svDmSyncPos)window.svDmSyncPos(" + JsonSerializer.Serialize(p ?? "") + ");})()");
                         }
                         break;
@@ -487,6 +494,7 @@ window.svApi = {
                             string p = GetArg(msg, 0);
                             Log("live danmaku position -> " + p);
                             danmakuOverlay?.SetLivePosition(p);
+                            ScheduleConfigSave();
                             RunJs("(function(){if(window.svLiveDmSyncPos)window.svLiveDmSyncPos(" + JsonSerializer.Serialize(p ?? "") + ");})()");
                         }
                         break;
@@ -542,16 +550,13 @@ window.svApi = {
         {
             try
             {
+                bool hasMedia = _isLive || !string.IsNullOrEmpty(currentDanmakuKey);
+                if (!hasMedia) return;
                 bool en = _isLive ? config.live_danmaku.enabled : config.danmaku.enabled;
                 if (en && danmakuOverlay != null && !danmakuOverlay.Visible)
                 {
                     Log("overlay restore by " + reason);
-                    try
-                    {
-                        danmakuOverlay.Show();
-                        NativeMethods.ShowWindow(danmakuOverlay.Handle, NativeMethods.SW_SHOWNOACTIVATE);
-                    }
-                    catch { try { danmakuOverlay.Show(); } catch { } }
+                    danmakuOverlay.ShowNoActivate();
                 }
             }
             catch { }
@@ -697,8 +702,9 @@ window.svApi = {
             // 放在清 pointer-events 之后派发，渲染进程按 FIFO 执行，最终 body.pointerEvents 仍是 'none'（沉浸态本意）。
             ImmersiveManager.EnsureImmersive(this, "navdone");
             InjectToolbarForce();
-            // 整页导航换了文档，页内 __svAudioWant 与 __svSpeed 会退回初始值，必须重新推一次
+            // 整页导航换了文档，页内 __svAudioWant 与 __svSpeed 会退回初始值，必须重新推一次（并按新 origin 补授权）
             PushPlaybackSpeed();
+            AudioRestoreMicIfNeeded("navdone");
             PushAudioSink("navdone");
             CheckAudioBridge("navdone");
             _ = System.Threading.Tasks.Task.Delay(150).ContinueWith(_ => { try { this.BeginInvoke((Action)UpdateNavButtons); } catch {} });
@@ -707,31 +713,81 @@ window.svApi = {
             _ = RefreshDanmakuForCurrentUrl();
         }
 
+        private static readonly HashSet<string> BiliTrackQueryKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "spm_id_from", "vd_source", "from_source", "search_source", "vt",
+            "track_id", "trackid", "caid", "resource_id", "source_id",
+            "request_id", "from_spmid", "creative_id", "linked_creative_id", "seid", "ts", "web_location"
+        };
+
+        /// <summary>
+        /// 净化书签 URL：规范协议并去掉 B 站追踪参数（spm_id_from / vd_source 等），
+        /// 保留分 P (?p=)、时间 (?t=) 与搜索关键词 (?keyword=) 等实质参数。
+        /// </summary>
+        internal static string CleanBookmarkUrl(string url)
+        {
+            string norm = NormalizeUrl(url);
+            if (norm == null) return null;
+            try
+            {
+                var u = new Uri(norm);
+                if (string.IsNullOrEmpty(u.Query) || !u.Host.EndsWith("bilibili.com", StringComparison.OrdinalIgnoreCase))
+                    return norm;
+                string rawQ = u.Query.TrimStart('?');
+                var kept = new List<string>();
+                foreach (var seg in rawQ.Split('&'))
+                {
+                    if (string.IsNullOrEmpty(seg)) continue;
+                    int eq = seg.IndexOf('=');
+                    string k = eq >= 0 ? seg.Substring(0, eq) : seg;
+                    if (BiliTrackQueryKeys.Contains(k)) continue;
+                    kept.Add(seg);
+                }
+                var ub = new UriBuilder(u) { Query = kept.Count > 0 ? string.Join("&", kept) : "" };
+                // UriBuilder 默认会给 http/https 拼上 :80/:443，清理默认端口
+                if ((ub.Scheme == "https" && ub.Port == 443) || (ub.Scheme == "http" && ub.Port == 80)) ub.Port = -1;
+                return ub.Uri.ToString();
+            }
+            catch { return norm; }
+        }
+
+        internal static string BuildBookmarkMatchKey(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return null;
+            string live = DanmakuService.ExtractLiveRoomId(url);
+            if (!string.IsNullOrEmpty(live)) return "live:" + live;
+            string ep = DanmakuService.ExtractBangumiEpId(url);
+            if (!string.IsNullOrEmpty(ep)) return "ep:" + ep;
+            string ss = DanmakuService.ExtractBangumiSeasonId(url);
+            if (!string.IsNullOrEmpty(ss)) return "ss:" + ss;
+            string bvid = DanmakuService.ExtractBvid(url);
+            if (!string.IsNullOrEmpty(bvid))
+            {
+                int p = 1; int.TryParse(DanmakuService.ExtractPage(url) ?? "1", out p);
+                if (p < 1) p = 1;
+                return "bv:" + bvid + ":p" + p;
+            }
+            string aid = DanmakuService.ExtractAid(url);
+            if (!string.IsNullOrEmpty(aid))
+            {
+                int p = 1; int.TryParse(DanmakuService.ExtractPage(url) ?? "1", out p);
+                if (p < 1) p = 1;
+                return "av:" + aid + ":p" + p;
+            }
+            string clean = CleanBookmarkUrl(url);
+            return clean != null ? ("url:" + clean.TrimEnd('/')) : null;
+        }
+
         internal int FindLabelIndexForUrl(string url)
         {
             try
             {
-                string bvid = DanmakuService.ExtractBvid(url);
-                string page = DanmakuService.ExtractPage(url) ?? "1";
-                if (!string.IsNullOrEmpty(bvid))
-                {
-                    int pageNum; if (!int.TryParse(page, out pageNum)) pageNum = 1;
-                    for (int i = 0; i < labels.Count; i++)
-                    {
-                        string lbvid = DanmakuService.ExtractBvid(labels[i].url);
-                        if (string.IsNullOrEmpty(lbvid) || !string.Equals(lbvid, bvid, StringComparison.Ordinal)) continue;
-                        string lpage = DanmakuService.ExtractPage(labels[i].url) ?? "1";
-                        int lpageNum; if (!int.TryParse(lpage, out lpageNum)) lpageNum = 1;
-                        if (lpageNum == pageNum) return i;
-                    }
-                    return -1;
-                }
-                string nurl = NormalizeUrl(url);
-                if (nurl == null) return -1;
+                string key = BuildBookmarkMatchKey(url);
+                if (string.IsNullOrEmpty(key)) return -1;
                 for (int i = 0; i < labels.Count; i++)
                 {
-                    string lurl = NormalizeUrl(labels[i].url);
-                    if (lurl != null && string.Equals(lurl, nurl, StringComparison.OrdinalIgnoreCase)) return i;
+                    string lk = BuildBookmarkMatchKey(labels[i].url);
+                    if (lk != null && string.Equals(lk, key, StringComparison.OrdinalIgnoreCase)) return i;
                 }
             } catch {}
             return -1;
@@ -841,11 +897,27 @@ window.svApi = {
 
         private void AddLabel(string title, string url)
         {
-            if (string.IsNullOrWhiteSpace(url)) return;
-            if (string.IsNullOrWhiteSpace(title)) title = url;
-            labels.Add(new LabelItem { title = title, url = url });
+            string clean = CleanBookmarkUrl(url);
+            if (string.IsNullOrEmpty(clean))
+            {
+                ShowToast("仅支持 http/https 链接");
+                return;
+            }
+            string finalTitle = string.IsNullOrWhiteSpace(title) ? clean : title.Trim();
+            int existing = FindLabelIndexForUrl(clean);
+            if (existing >= 0 && existing < labels.Count)
+            {
+                labels[existing].title = finalTitle;
+                labels[existing].url = clean;
+                AppConfig.SaveLabels(labels);
+                InjectToolbar();
+                ShowToast("已在收藏夹中，已更新标题");
+                return;
+            }
+            labels.Add(new LabelItem { title = finalTitle, url = clean });
             AppConfig.SaveLabels(labels);
             InjectToolbar();
+            ShowToast("已加入收藏夹");
         }
 
         private void DeleteLabel(int idx)

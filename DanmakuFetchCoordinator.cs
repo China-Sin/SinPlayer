@@ -73,7 +73,7 @@ namespace SimpleVideo
                 if (m.Success) long.TryParse(m.Groups[1].Value, out oid);
                 if (oid == 0) return;
                 var resp = e.Response;
-                if (resp == null) return;
+                if (resp == null || resp.StatusCode != 200) return;
                 byte[] bytes;
                 using (var content = await resp.GetContentAsync())
                 using (var ms = new MemoryStream())
@@ -103,6 +103,11 @@ namespace SimpleVideo
                     if (host.InvokeRequired) host.BeginInvoke((Action)(() => projectionManager.LoadVodDanmaku(merged)));
                     else projectionManager.LoadVodDanmaku(merged);
                 }
+            }
+            catch (System.Runtime.InteropServices.COMException cex)
+            {
+                // 页面跳转中断旧请求的响应体读取常抛 0xFFFF8300 / E_ABORT，属正常取消，降级到 Debug 避免刷 ERR
+                Dbg.Debug(DbgCat.Danmaku, "dmcap canceled: 0x" + cex.ErrorCode.ToString("X8"));
             }
             catch (Exception ex) { MainForm.Log("dmcap ERR: " + ex.Message); }
         }

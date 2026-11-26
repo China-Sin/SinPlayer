@@ -46,14 +46,6 @@ namespace SimpleVideo
 
         public event Action<string> OnAction;
 
-        // FIX-20260915h: 鼠标点在宿主窗口之外时触发（供 UI 收起浮层）。回调跑在钩子线程，
-        // 订阅方需自行 BeginInvoke 到 UI 线程；这里只发信号，不做任何重活。
-        public event Action OutsideClick;
-
-        private const int WM_LBUTTONDOWN = 0x0201;
-        private const int WM_RBUTTONDOWN = 0x0204;
-        private const int WM_NCLBUTTONDOWN = 0x00A1;
-
         // FIX-20260915b: 低级钩子回调（WH_KEYBOARD_LL/WH_MOUSE_LL）由安装线程的消息泵驱动，
         // 也就是跑在 UI 线程上，且系统对回调有 LowLevelHooksTimeout（默认 300ms）限制：
         // 回调里做重活（写日志/改窗口样式/RunJs/隐藏窗口）会让按键延迟、甚至被系统摘除钩子。
@@ -568,19 +560,25 @@ namespace SimpleVideo
         private const int KbHeldStaleMs = 2000;
         private readonly Dictionary<uint, int> _kbHeldAt = new Dictionary<uint, int>();
 
-        private bool IsKbAutoRepeat(uint vk)
+        internal bool IsKbAutoRepeat(uint vk) => IsKbAutoRepeatAt(vk, unchecked(Environment.TickCount));
+
+        internal bool IsKbAutoRepeatAt(uint vk, int now)
         {
-            int now = unchecked(Environment.TickCount);
             int last;
-            bool stillHeld = _kbHeldAt.TryGetValue(vk, out last)
-                && unchecked(now - last) >= 0 && unchecked(now - last) < KbHeldStaleMs;
+            if (_kbHeldAt.TryGetValue(vk, out last)
+                && unchecked(now - last) >= 0 && unchecked(now - last) < KbHeldStaleMs)
+            {
+                // 自动重复吞键分支绝不刷新时间戳：若某次 KEYUP 丢失，不刷新才能确保最晚 KbHeldStaleMs 自动解锁，
+                // 避免用户越急着连按该键越被反复续命锁死
+                return true;
+            }
             _kbHeldAt[vk] = now;
-            return stillHeld;
+            return false;
         }
 
         // 收到 KEYUP 即表示这一次「按下」已结束，之后同名 KEYDOWN 一定是新的一次按键。
         // 注意：挂起（_enabled=false）期间也必须记，否则挂起中松开的键会被误判成长按残留。
-        private void NoteKbUp(uint vk)
+        internal void NoteKbUp(uint vk)
         {
             try { _kbHeldAt.Remove(vk); } catch { }
         }
@@ -649,32 +647,6 @@ namespace SimpleVideo
 
         private IntPtr HookCallbackMs(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            // FIX-20260915h: 点到播播熊窗口「外面」时通知 UI 收起浮层（更多菜单/收藏下拉）。
-            // 网页里那个 document mousedown 监听只能收到页面内的点击；点到桌面/游戏/别的程序时，
-            // WebView2 页面根本收不到事件，菜单就一直挂着关不掉。这里借已有的低级鼠标钩子补上信号。
-            // 注意：只发通知、绝不吞事件（必须继续 CallNextHookEx），否则会影响正常点击。
-            try
-            {
-                if (nCode >= 0)
-                {
-                    int m = wParam.ToInt32();
-                    if (m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_NCLBUTTONDOWN)
-                    {
-                        if (_ui != null && _ui.IsHandleCreated)
-                        {
-                            var hit = Marshal.PtrToStructure<NativeMethods.MSLLHOOKSTRUCT>(lParam);
-                            if (NativeMethods.GetWindowRect(_ui.Handle, out NativeMethods.RECT orc))
-                            {
-                                bool ins = hit.pt.x >= orc.Left && hit.pt.x < orc.Right
-                                        && hit.pt.y >= orc.Top && hit.pt.y < orc.Bottom;
-                                if (!ins) { var h2 = OutsideClick; if (h2 != null) h2(); }
-                            }
-                        }
-                    }
-                }
-            }
-            catch { }
-
             // PROBE-20261005：侧键静默路径取证。下面整块侧键逻辑被 `_enabled` 挡在前面，
             // 一旦「钩子被系统摘掉」或「处于挂起」或「映射里没有这个键」，回调不留任何痕迹。
             // v2026.10.5.1 先用这行证明了链路是通的（物理按压 46 次全部 msprobe+seek flush 成对出现，

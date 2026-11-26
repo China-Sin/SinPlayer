@@ -77,9 +77,9 @@ namespace SimpleVideo
 
         public static void SetOpacity(MainForm host, int delta)
         {
-            double op = host.Opacity + delta / 100.0;
-            op = Math.Max(0.2, Math.Min(1.0, op));
-            host.Config.opacity = (int)Math.Round(op * 100);
+            // 基于整数 config.opacity 累加，避免从 WinForms 量化后的浮点 host.Opacity 读回产生舍入偏移
+            int next = AppConfig.ClampOnly(host.Config.opacity + delta, AppConfig.MinOpacity, AppConfig.MaxOpacity);
+            host.Config.opacity = next;
             host.ScheduleConfigSave();
             host.ApplyOpacity();
             if (host.Immersive) SetClickThrough(host, true);
@@ -89,26 +89,10 @@ namespace SimpleVideo
 
         public static void ToggleHide(MainForm host)
         {
-            // 最小化也算「看不见」：原先只认 host.Hidden，于是窗口被最小化之后按 9 会走进
-            // 「隐藏」分支（Hide + 置 Hidden），再按一次才 Show —— 而裸 Show() 不清最小化态，
-            // 表现就是「按 9 展不开、置顶失效」。两条都当需要唤回处理，并复用 RestoreWindow
-            //（它会复位 WindowState / hidden / TopMost / 前台）。
+            // 最小化也算「看不见」：统一复用 RestoreWindow（同步恢复可见、窗口态、置顶与沉浸穿透/样式）
             if (host.Hidden || host.WindowState == FormWindowState.Minimized)
             {
                 host.RestoreWindow("hotkey9");
-                try
-                {
-                    host.FormBorderStyle = host.Immersive ? FormBorderStyle.None : FormBorderStyle.Sizable;
-                    SetClickThrough(host, host.Immersive);
-                    if (host.Immersive && host.Config.mouse_hole_radius > 0) StartHoleTimer(host);
-                    else { StopHoleTimer(host); ClearHole(host); }
-                    // FIX-20260915o：原来这里只置 window.__sv_immersive，不注入 sv_noscroll/sv_hidebili
-                    // ——「隐藏态下开沉浸，再按 9 唤回」这条路必然拿不到隐藏滚动条与隐藏 B 站原生导航的样式。
-                    // 现在统一走 EnsureImmersive/RemoveImmersive（单脚本 + 校验重试）。
-                    if (host.Immersive) EnsureImmersive(host, "unhide");
-                    else RemoveImmersive(host, "unhide");
-                } catch {}
-                try { host.EnsureTopMost(); } catch {}
             }
             else
             {

@@ -96,7 +96,10 @@ namespace SimpleVideo
         // 这里存的是页内 enumerateDevices 给出的 deviceId，由 setSinkId 逐媒体元素改道。
         // deviceId 与本 profile（data\）绑定，空 = 跟随系统默认设备。
         public string audio_sink_id { get; set; } = "";
-        // 只用于显示（菜单里那行字），设备被拔掉或 profile 重建时对不上号也不拿它做判断
+        // 按 origin（如 https://www.bilibili.com / https://live.bilibili.com）分别记住加盐后的 deviceId，
+        // 避免在主站/搜索/直播子域之间跳转时互相覆盖导致开播前 3 秒报 NotFoundError
+        public Dictionary<string, string> audio_sink_ids { get; set; } = new Dictionary<string, string>();
+        // 只用于显示（菜单里那行字），设备被拔掉或 profile 重建时按名字在当前 origin 自愈
         public string audio_sink_name { get; set; } = "";
 
         // 最近一次程序自己写盘的时间，用于忽略自己触发的 config.json 变化事件
@@ -213,6 +216,7 @@ namespace SimpleVideo
             // 手工写 "audio_sink_id": null 也会进来，下游全部按字符串比较，先归一成空串
             if (cfg.audio_sink_id == null) cfg.audio_sink_id = "";
             if (cfg.audio_sink_name == null) cfg.audio_sink_name = "";
+            if (cfg.audio_sink_ids == null) cfg.audio_sink_ids = new Dictionary<string, string>();
             cfg.config_version = CurrentConfigVersion;
         }
 

@@ -62,7 +62,7 @@ namespace SimpleVideo
             bool en = isLive ? config.live_danmaku.enabled : config.danmaku.enabled;
             if (!en) return;
             if (overlay.Visible) return;
-            try { overlay.Show(); NativeMethods.ShowWindow(overlay.Handle, NativeMethods.SW_SHOWNOACTIVATE); } catch { try { overlay.Show(); } catch { } }
+            try { overlay.ShowNoActivate(); } catch { }
         }
 
         public void Hide()
@@ -76,7 +76,7 @@ namespace SimpleVideo
             if (!en || overlay == null) return;
             if (!overlay.Visible)
             {
-                try { overlay.Show(); NativeMethods.ShowWindow(overlay.Handle, NativeMethods.SW_SHOWNOACTIVATE); } catch { try { overlay.Show(); } catch { } }
+                try { overlay.ShowNoActivate(); } catch { }
             }
         }
 

@@ -100,6 +100,8 @@ namespace SimpleVideo
                 var doc = JsonSerializer.Deserialize<DanmakuVideoState>(json);
                 if (doc != null)
                 {
+                    // 未锁定倍速时同步页面真实播放倍速（如用户在 B 站播放器手动点选 2x 后再按快捷键加减，能从 2x 顺接）
+                    if (!_playbackRateLocked && doc.r >= 0.25 && doc.r <= 16.0) _playbackRate = doc.r;
                     danmakuOverlay.UpdateVideoState(doc.t, doc.p, doc.r);
                     // 暂停/恢复刷新：VOD 立即落盘，直播恢复后跳至最新
                     bool nowPaused = doc.p;
@@ -565,7 +567,8 @@ namespace SimpleVideo
             v = Math.Max(5, Math.Min(15, v));
             if (projectionManager != null) projectionManager.SetLiveDuration(v);
             else if (danmakuOverlay != null) danmakuOverlay.SetLiveDuration(v);
-            else { config.live_danmaku.duration = v; ScheduleConfigSave(); }
+            else config.live_danmaku.duration = v;
+            ScheduleConfigSave();
             RunJs("(function(){var el=document.getElementById('sv_live_dm_dur');if(el){el.value=" + v + ";svPaintRange(el);}var t=document.getElementById('sv_live_dm_dur_val');if(t)t.textContent='" + v + @"秒';})()");
             ShowToast("直播弹幕持续 " + v + " 秒");
             Log("live danmaku duration -> " + v + "s");
@@ -791,7 +794,8 @@ namespace SimpleVideo
             v = Math.Max(5, Math.Min(15, v));
             if (projectionManager != null) projectionManager.SetVodDuration(v);
             else if (danmakuOverlay != null) danmakuOverlay.SetDuration(v);
-            else { config.danmaku.duration = v; ScheduleConfigSave(); }
+            else config.danmaku.duration = v;
+            ScheduleConfigSave();
             RunJs("(function(){var el=document.getElementById('sv_dm_dur');if(el){el.value=" + v + ";svPaintRange(el);}var t=document.getElementById('sv_dm_dur_val');if(t)t.textContent='" + v + @"秒';})()");
             ShowToast("弹幕持续 " + v + " 秒");
             Log("danmaku duration -> " + v + "s");
