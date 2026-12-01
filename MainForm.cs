@@ -185,7 +185,7 @@ namespace SimpleVideo
             this.Location = new Point(g[0], g[1]);
             this.Size = new Size(g[2], g[3]);
             // TopMost 不能在 ctor 设置：WinForms 显示前会被静默丢弃，改为 OnShown 后 EnsureTopMost
-            this.Text = "播播熊 - 失序的小播放器  v" + AppVersion.Number;
+            this.Text = "SinPlayer  v" + AppVersion.Number;
             this.MinimumSize = new Size(300, 200);
             this.BackColor = Color.White;
             // 显式设置窗口图标，确保标题栏/任务栏使用新熊图标（而非默认应用图标）
@@ -507,7 +507,7 @@ namespace SimpleVideo
                 trayIcon = new NotifyIcon();
                 trayIcon.Icon = SystemIcons.Application;
                 try { trayIcon.Icon = this.Icon ?? SystemIcons.Application; } catch { }
-                trayIcon.Text = "播播熊 - 失序的小播放器  v" + AppVersion.Number;
+                trayIcon.Text = "SinPlayer  v" + AppVersion.Number;
                 trayIcon.Visible = true;
                 trayMenu = new TrayMenuForm(this);
                 trayIcon.MouseClick += (s, e) =>

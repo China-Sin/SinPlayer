@@ -43,7 +43,7 @@ namespace SimpleVideo
                             InitLog.Write("INIT FAIL: " + msg);
                             MessageBox.Show(
                                 "WebView2 初始化失败，可能是未安装 Edge WebView2 Runtime。\n\n错误：" + msg + "\n\n请到微软官网免费安装「Microsoft Edge WebView2 Runtime」后重启本软件。",
-                                "播播熊 - WebView2 缺失",
+                                "SinPlayer - WebView2 缺失",
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
                             return;
                         }
@@ -127,7 +127,7 @@ namespace SimpleVideo
                             {
                                 MessageBox.Show(
                                     "WebView2 启动失败，请安装 WebView2 Runtime 后重试。\n\n" + err,
-                                    "播播熊 - WebView2 错误",
+                                    "SinPlayer - WebView2 错误",
                                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                             }));
                         }
@@ -140,7 +140,7 @@ namespace SimpleVideo
             catch (Exception ex)
             {
                 InitLog.Write("ERR1: " + ex.ToString());
-                MessageBox.Show("WebView2 创建失败: " + ex.Message, "播播熊", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("WebView2 创建失败: " + ex.Message, "SinPlayer", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 

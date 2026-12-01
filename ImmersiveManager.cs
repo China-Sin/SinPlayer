@@ -104,7 +104,7 @@ namespace SimpleVideo
                 {
                     try
                     {
-                        host.TrayIcon.ShowBalloonTip(2000, "播播熊 已隐藏", "按 9 或双击托盘图标可恢复，再次双击 exe 也可唤回", ToolTipIcon.Info);
+                        host.TrayIcon.ShowBalloonTip(2000, "SinPlayer 已隐藏", "按 9 或双击托盘图标可恢复，再次双击 exe 也可唤回", ToolTipIcon.Info);
                         host.TrayBalloonShown = true;
                     }
                     catch { }

@@ -6,13 +6,13 @@ namespace SimpleVideo
 {
     internal static class Program
     {
-        private const string ShowEventName = "播播熊_ShowWindow_9F3A2B";
+        private const string ShowEventName = "SinPlayer_ShowWindow_9F3A2B";
 
         [STAThread]
         static void Main()
         {
             // 单实例：如果已在运行，发信号让已有实例把窗口显示出来（可能只是被快捷键 9 隐藏了）
-            using (var mutex = new Mutex(false, "播播熊_SingleInstance_9F3A2B"))
+            using (var mutex = new Mutex(false, "SinPlayer_SingleInstance_9F3A2B"))
             {
                 if (!mutex.WaitOne(0, false))
                 {
@@ -27,7 +27,7 @@ namespace SimpleVideo
                     }
                     catch { }
                     if (!notified)
-                        MessageBox.Show("播播熊 已经在运行中。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show("SinPlayer 已经在运行中。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 
