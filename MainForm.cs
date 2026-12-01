@@ -708,6 +708,7 @@ namespace SimpleVideo
         {
             base.OnShown(e);
             EnsureTopMost();
+            StartWebViewInit();
             try
             {
                 if (danmakuOverlay != null)

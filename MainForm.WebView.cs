@@ -115,6 +115,24 @@ namespace SimpleVideo
                 };
                 // 跨屏移动/缩放变化时重新抵消 DPI，保持 UI 视觉大小恒定
                 this.DpiChanged += (s, e) => ApplyUiScale();
+                // EnsureCoreWebView2Async 延后到 OnShown（EnsureTopMost/SyncLayeredState 稳定 HWND 之后）启动，
+                // 避免构造函数期捕获旧句柄后被 HandleCreated 里的 TopMost/Opacity 触发 RecreateHandle 导致 0x80070578
+            }
+            catch (Exception ex)
+            {
+                InitLog.Write("ERR1: " + ex.ToString());
+                MessageBox.Show("WebView2 创建失败: " + ex.Message, "SinPlayer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private bool _webViewInitStarted = false;
+
+        private void StartWebViewInit()
+        {
+            if (_webViewInitStarted || webView == null || IsDisposed) return;
+            _webViewInitStarted = true;
+            try
+            {
                 webView.EnsureCoreWebView2Async().ContinueWith(t =>
                 {
                     if (t.IsFaulted && t.Exception != null)
@@ -133,14 +151,11 @@ namespace SimpleVideo
                         }
                         catch { }
                     }
-                    // 核心 WebView2 就绪后不在此注入：此时页面尚未导航（无 document），
-                    // 工具栏由 DOMContentLoaded(43)/NavigationCompleted(299)/SourceChanged 注入（L7 删除冗余空白页挂载）
                 });
             }
             catch (Exception ex)
             {
-                InitLog.Write("ERR1: " + ex.ToString());
-                MessageBox.Show("WebView2 创建失败: " + ex.Message, "SinPlayer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                InitLog.Write("StartWebViewInit ERR: " + ex);
             }
         }
 
