@@ -125,11 +125,64 @@ namespace SimpleVideo
             }
         }
 
-        public static string ConfigPath => Path.Combine(AppDir, "config.json");
-        public static string LabelsPath => Path.Combine(AppDir, "labels.json");
-        public static string DataDir => Path.Combine(AppDir, "data");
-        public static string ConfigBakPath => Path.Combine(AppDir, "config.json.bak");
-        public static string LabelsBakPath => Path.Combine(AppDir, "labels.json.bak");
+        private static string _resolvedDataDir;
+
+        /// <summary>
+        /// 统一数据目录：优先程序同级 Data\（绿色便携）；目录不可写时回退至 %APPDATA%\SinPlayer\。
+        /// 首次迁移时自动将根目录旧的 config.json / labels.json / resume.json 搬入 Data\。
+        /// </summary>
+        public static string DataDir => _resolvedDataDir ??= ResolveDataDir();
+
+        private static string ResolveDataDir()
+        {
+            string portableDir = Path.Combine(AppDir, "Data");
+            try
+            {
+                Directory.CreateDirectory(portableDir);
+                string probe = Path.Combine(portableDir, ".write-probe");
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+                MigrateLegacyRootFiles(AppDir, portableDir);
+                return portableDir;
+            }
+            catch
+            {
+                string roamingDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SinPlayer");
+                try { Directory.CreateDirectory(roamingDir); } catch { }
+                return roamingDir;
+            }
+        }
+
+        private static void MigrateLegacyRootFiles(string rootDir, string dataDir)
+        {
+            string[] names = { "config.json", "config.json.bak", "labels.json", "labels.json.bak", "resume.json" };
+            foreach (string name in names)
+            {
+                try
+                {
+                    string dst = Path.Combine(dataDir, name);
+                    if (File.Exists(dst)) continue;
+                    string src = Path.Combine(rootDir, name);
+                    if (File.Exists(src))
+                    {
+                        File.Copy(src, dst, overwrite: false);
+                        continue;
+                    }
+                    string mainSrc = Path.Combine(rootDir, "main", name);
+                    if (File.Exists(mainSrc))
+                    {
+                        File.Copy(mainSrc, dst, overwrite: false);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        public static string ConfigPath => Path.Combine(DataDir, "config.json");
+        public static string LabelsPath => Path.Combine(DataDir, "labels.json");
+        public static string ConfigBakPath => Path.Combine(DataDir, "config.json.bak");
+        public static string LabelsBakPath => Path.Combine(DataDir, "labels.json.bak");
 
         private static void Log(string msg)
         {

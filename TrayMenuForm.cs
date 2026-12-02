@@ -25,29 +25,54 @@ namespace SimpleVideo
 
         private Image LoadTrayImage(string name, int size)
         {
+            Image RenderAvatar(Image src)
+            {
+                var bmp = new Bitmap(size, size);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.SmoothingMode = SmoothingMode.HighQuality;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                    g.Clear(Color.Transparent);
+                    using (var bg = new SolidBrush(Color.FromArgb(255,255,255)))
+                        g.FillEllipse(bg, 0, 0, size, size);
+                    using (var pen = new Pen(Color.FromArgb(60, 0,174,236), Math.Max(1, size/15f)))
+                        g.DrawEllipse(pen, 0, 0, size-1, size-1);
+                    int pad = Math.Max(2, size/10);
+                    g.DrawImage(src, new Rectangle(pad, pad, size-pad*2, size-pad*2));
+                }
+                return bmp;
+            }
             Image TryLoad(string p)
             {
                 try {
                     using (var src = Image.FromFile(p))
-                    {
-                        var bmp = new Bitmap(size, size);
-                        using (var g = Graphics.FromImage(bmp))
-                        {
-                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            g.SmoothingMode = SmoothingMode.HighQuality;
-                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                            g.CompositingQuality = CompositingQuality.HighQuality;
-                            g.Clear(Color.Transparent);
-                            using (var bg = new SolidBrush(Color.FromArgb(255,255,255)))
-                                g.FillEllipse(bg, 0, 0, size, size);
-                            using (var pen = new Pen(Color.FromArgb(60, 0,174,236), Math.Max(1, size/15f)))
-                                g.DrawEllipse(pen, 0, 0, size-1, size-1);
-                            int pad = Math.Max(2, size/10);
-                            g.DrawImage(src, new Rectangle(pad, pad, size-pad*2, size-pad*2));
-                        }
-                        return bmp;
-                    }
+                        return RenderAvatar(src);
                 } catch { return null; }
+            }
+            Image TryLoadEmbedded()
+            {
+                try
+                {
+                    var asm = typeof(TrayMenuForm).Assembly;
+                    foreach (var resName in asm.GetManifestResourceNames())
+                    {
+                        if (resName.EndsWith("." + name, StringComparison.OrdinalIgnoreCase) ||
+                            resName.Equals(name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            using (var stream = asm.GetManifestResourceStream(resName))
+                            {
+                                if (stream != null)
+                                {
+                                    using (var src = Image.FromStream(stream))
+                                        return RenderAvatar(src);
+                                }
+                            }
+                        }
+                    }
+                } catch { }
+                return null;
             }
             try
             {
@@ -61,6 +86,8 @@ namespace SimpleVideo
                 {
                     if (File.Exists(p)) { var r = TryLoad(p); if (r != null) return r; }
                 }
+                var emb = TryLoadEmbedded();
+                if (emb != null) return emb;
                 try
                 {
                     string baseDir = AppContext.BaseDirectory;

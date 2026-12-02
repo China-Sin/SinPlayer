@@ -49,7 +49,7 @@ namespace SimpleVideo
                     var rest = new StringBuilder();
                     string line; int n = 0;
                     while (n < MaxPending && _queue.TryDequeue(out line)) { Interlocked.Decrement(ref _pending); rest.Append(line); n++; }
-                    File.WriteAllText(Path.Combine(AppConfig.AppDir, "init.log"), head.ToString() + rest.ToString(), Encoding.UTF8);
+                    File.WriteAllText(Path.Combine(AppConfig.DataDir, "init.log"), head.ToString() + rest.ToString(), Encoding.UTF8);
                 }
             }
             catch { }
@@ -122,7 +122,7 @@ namespace SimpleVideo
                     n++;
                 }
                 if (sb.Length == 0) return;
-                string path = Path.Combine(AppConfig.AppDir, "init.log");
+                string path = Path.Combine(AppConfig.DataDir, "init.log");
                 try
                 {
                     var fi = new FileInfo(path);

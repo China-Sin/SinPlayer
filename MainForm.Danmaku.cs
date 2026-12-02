@@ -620,7 +620,7 @@ namespace SimpleVideo
             try
             {
                 // 1. raw 全量落盘 live_chat.log（严格来自目标DIV，不做任何过滤；缓冲批量刷写，高频合批减少文件IO，PIT-105）
-                string rawPath = System.IO.Path.Combine(AppConfig.AppDir, "live_chat.log");
+                string rawPath = System.IO.Path.Combine(AppConfig.DataDir, "live_chat.log");
                 string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + (msg ?? "") + "\n";
                 GetLiveLog(rawPath).Append(line);
                 // 2. 尝试解析为结构化条目，分类后写入 3 个分流日志 + 按开关投屏
@@ -647,9 +647,9 @@ namespace SimpleVideo
                     // 分类
                     string cat = ClassifyLiveEntry(txt, cls, html, data);
                     string catPath = null;
-                    if (cat == "gift") catPath = System.IO.Path.Combine(AppConfig.AppDir, "live_gift.log");
-                    else if (cat == "sys") catPath = System.IO.Path.Combine(AppConfig.AppDir, "live_sys.log");
-                    else catPath = System.IO.Path.Combine(AppConfig.AppDir, "live_comment.log");
+                    if (cat == "gift") catPath = System.IO.Path.Combine(AppConfig.DataDir, "live_gift.log");
+                    else if (cat == "sys") catPath = System.IO.Path.Combine(AppConfig.DataDir, "live_sys.log");
+                    else catPath = System.IO.Path.Combine(AppConfig.DataDir, "live_comment.log");
                     // 清洗：comment 只保留 用户ID：内容，无称号等级
                     string display = txt;
                     if (cat == "comment")

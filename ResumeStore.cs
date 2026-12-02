@@ -17,8 +17,8 @@ namespace SimpleVideo
         private static DateTime _lastFlush = DateTime.MinValue;
         private static bool _dirty = false;
 
-        private static string StorePath => Path.Combine(AppConfig.AppDir, "resume.json");
-        private static string TmpPath => Path.Combine(AppConfig.AppDir, "resume.json.tmp");
+        private static string StorePath => Path.Combine(AppConfig.DataDir, "resume.json");
+        private static string TmpPath => Path.Combine(AppConfig.DataDir, "resume.json.tmp");
 
         public static void Load()
         {

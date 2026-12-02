@@ -14,12 +14,14 @@
     <AssemblyTitle>SinPlayer</AssemblyTitle>
     <Description>SinPlayer - Windows 置顶悬浮视频浏览器</Description>
     <ApplicationIcon>bobobear.ico</ApplicationIcon>
-    <PublishSingleFile>false</PublishSingleFile>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <!-- 版本号（唯一真源）：每改一轮代码，修订位 +1，并在
          05-项目日志\项目登记与总结.md 的「版本记录」表里登记这一版改了什么。
          这个值会自动出现在：窗口标题栏、托盘提示、init.log 首行、诊断面板标题、自检快照首行
         （读法见 AppVersion.cs）。排查问题先对版本，再谈现象。 -->
-    <Version>2026.12.1.2</Version>
+    <Version>2026.12.3.1</Version>
     <!-- 静态代码分析：只开框架自带的 CA 规则集，默认严重度不改，先拿信息不改行为 -->
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
@@ -38,6 +40,9 @@
   <ItemGroup>
     <EmbeddedResource Include="web\**\*.css" />
     <EmbeddedResource Include="web\**\*.html" />
+    <EmbeddedResource Include="摸鱼.png" />
+    <EmbeddedResource Include="可怜.png" />
+    <EmbeddedResource Include="哭泣.png" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />

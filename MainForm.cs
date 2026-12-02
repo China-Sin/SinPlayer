@@ -254,7 +254,7 @@ namespace SimpleVideo
                 configReloadTimer = new System.Windows.Forms.Timer { Interval = 300 };
                 configReloadTimer.Tick += (s, e) => { configReloadTimer.Stop(); ReloadExternalConfig(); };
                 // 很多编辑器用 temp→rename 原子保存，只监听 LastWrite/Changed 会完全收不到热重载事件
-                configWatcher = new FileSystemWatcher(AppConfig.AppDir, "config.json")
+                configWatcher = new FileSystemWatcher(AppConfig.DataDir, "config.json")
                 {
                     NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size
                 };
