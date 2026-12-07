@@ -170,15 +170,3 @@ SinPlayer是一个基于 **Edge WebView2 内核**（Chromium）的小型置顶�
 | 2026-08-28 | 更名SinPlayer；直播/点播弹幕开关互不串扰；自包含分发 |
 | 2026-08-25~28 | 弹幕捕获与投影（三源一致、投放窗口、同速模型）、沉浸模式、工具栏、B 站标识兼容（BV/av/番剧 ss/ep） |
 | 2026-08-16~24 | 初版：置顶小窗口、快捷键、配置自存盘；Python 原型改为 C# |
-
-## 从源码构建
-
-需要 **.NET 8 SDK**（Windows）：
-
-```powershell
-# 调试构建
-dotnet build SinPlayer.csproj -c Release
-
-# 发布自包含版本（无需目标机器安装 .NET）
-dotnet publish SinPlayer.csproj -c Release -r win-x64 --self-contained true
-```

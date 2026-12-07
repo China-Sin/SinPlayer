@@ -1,7 +1,8 @@
 
-    :root{ color-scheme:dark; --sv-accent:#00AEEC; --sv-accent-dark:#0091C8; --sv-pink:#FB7299;
+    :root{ --sv-accent:#00AEEC; --sv-accent-dark:#0091C8; --sv-pink:#FB7299;
       --sv-bg:#1E2230; --sv-bg2:#262B3D; --sv-bg3:#30364D;
       --sv-text:#E8F0F8; --sv-dim:#9AA5C0; --sv-line:#3A4060; --sv-danger:#FF7675; }
+    #sv_toolbar, .sv-modal, .sv-menu-panel, #sv_toast{ color-scheme:dark; }
     /* ===== 工具栏 ===== */
     #sv_toolbar{ background:rgba(30,34,48,.98); border:1px solid rgba(0,174,236,.2); border-radius:20px; box-shadow:0 8px 32px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.05); }
     .sv-tbtn{ background:transparent; color:var(--sv-dim); border:none; border-radius:10px; padding:7px 10px;

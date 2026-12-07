@@ -1,0 +1,28 @@
+﻿Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SinPlayer", "src\SinPlayer\SinPlayer.csproj", "{7E2A1C43-9B1D-4E58-8F2A-3C6D5B0E1A21}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "SimpleVideo.Tests", "tests\SimpleVideo.Tests\SimpleVideo.Tests.csproj", "{5D8B3F60-2A47-4C1E-9B8D-6F0A1C2D3E44}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{7E2A1C43-9B1D-4E58-8F2A-3C6D5B0E1A21}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7E2A1C43-9B1D-4E58-8F2A-3C6D5B0E1A21}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7E2A1C43-9B1D-4E58-8F2A-3C6D5B0E1A21}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7E2A1C43-9B1D-4E58-8F2A-3C6D5B0E1A21}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5D8B3F60-2A47-4C1E-9B8D-6F0A1C2D3E44}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5D8B3F60-2A47-4C1E-9B8D-6F0A1C2D3E44}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5D8B3F60-2A47-4C1E-9B8D-6F0A1C2D3E44}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5D8B3F60-2A47-4C1E-9B8D-6F0A1C2D3E44}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+EndGlobal
+

@@ -1,0 +1,1 @@
+<div class="sv-fav-empty">暂无收藏，点击右上角「+ 收藏当前页」添加</div>

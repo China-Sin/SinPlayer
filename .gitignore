@@ -1,4 +1,8 @@
-# .NET build outputs
+# ===== 播播熊 工程 .gitignore =====
+# P1-15：源码目录只保留 .cs + .csproj + 资源文件；
+# 构建产物、历史备份、临时日志一律不入库。
+
+# ---- .NET 构建产物（可由 dotnet build/publish 完全重建）----
 [Bb]in/
 [Oo]bj/
 publish/
@@ -7,23 +11,41 @@ publish/
 *.userosscache
 *.sln.docstates
 
-# Runtime & user data (never commit)
+# ---- 历史备份（统一收纳在 _archive/ 下，见 03-工作产物/_archive）----
+_archive/
+_backup_*/
+backup-*/
+
+# ---- REP-037 单文件旧版备份（文件名形如 MainForm-旧版-20260902-1.cs）----
+*-旧版-*
+*-旧版-*/
+*旧版-*.exe.bak
+*旧版-*.pdb
+*旧版-*.dll
+
+# ---- 部署 / 打包中间产物 ----
+*.zip
+bobo-outer/
+bobo-deploy/
+
+# ---- 运行期文件（用户在 E:\tools\simplev2 产生，永不入库）----
 config.json
 config.json.bak
-config.json.tmp
 labels.json
-labels.json.bak
-labels.json.tmp
 resume.json
 resume.json.tmp
-*.log
+init.log
 data/
 *.WebView2/
 
-# Archives & editors
-*.zip
+# ---- 临时诊断 / 构建日志 ----
+*.log
+_build*.log
+_*.tmp
+
+# ---- 编辑器 / 系统 ----
 .vs/
-.vscode/
 .idea/
+.vscode/
 Thumbs.db
 desktop.ini

@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 播播熊 单元测试工程（P1-14）
+       覆盖纯函数层：seg.so protobuf 解析、URL 提取、屏蔽词规则集、
+       AppConfig.Normalize 钳制、直播弹幕分类、ResumeStore LRU。
+       不启动 WinForms 窗体、不访问网络、不写盘。
+
+       目标框架需与主工程一致（net8.0-windows）并开启 WinForms：
+       主工程公开类型引用了 System.Windows.Forms，测试宿主必须能解析该程序集。
+       internal 可见性由主工程 csproj 里的 InternalsVisibleTo("SimpleVideo.Tests") 授予。 -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <AssemblyName>SimpleVideo.Tests</AssemblyName>
+    <RootNamespace>SimpleVideo.Tests</RootNamespace>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- 测试工程不参与发布，避免影响 simplev2 部署产物 -->
+    <PublishSingleFile>false</PublishSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SinPlayer\SinPlayer.csproj" />
+  </ItemGroup>
+
+  <!-- WebView2 的 buildTransitive targets 会经由主工程把 WPF 程序件引用也带进本测试工程，
+       这就是本工程那条 MSB3277（WindowsBase 4.0 vs 5.0）的来源。主工程里已做同样处理。 -->
+  <Target Name="DropWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition=" '%(Filename)' == 'Microsoft.Web.WebView2.Wpf' " />
+    </ItemGroup>
+  </Target>
+
+  <!-- WebAssetsTests 的金样：2026-09-20 把页面 CSS/HTML 搬出 C# 字符串时的渲染结果快照。
+       改 web\*.css / *.html 会渲染出不同内容 -> 这些文件就是用来报「你改了什么」的。 -->
+  <ItemGroup>
+    <Content Include="web-goldens\*.golden.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

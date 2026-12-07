@@ -1,0 +1,1 @@
+<div id="sv_hkdlg"><div class="sv-hint">点击输入框后按下按键；Backspace/Delete/Esc 清空（禁用）；支持鼠标 中键/mouse4/mouse5；重复键会提示</div><div class="sv-hk-grid"><ROWS></div><div class="sv-foot" style="margin-top:14px;"><button class="sv-btn pri" onclick="window.svHkSave()">保存快捷键</button></div></div>

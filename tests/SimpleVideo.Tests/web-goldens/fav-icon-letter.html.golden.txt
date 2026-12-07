@@ -1,0 +1,1 @@
+<div class="fav-item-icon" style="background:<BG>;"><span class="fav-letter" style="display:flex;background:<BG>;"><LETTER></span></div>
