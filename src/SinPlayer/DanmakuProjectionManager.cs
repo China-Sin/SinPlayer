@@ -26,7 +26,16 @@ namespace SimpleVideo
         public void Create(Form ownerForm)
         {
             owner = ownerForm;
-            overlay = new DanmakuOverlayForm(config);
+            overlay = new DanmakuOverlayForm(config, () =>
+            {
+                try
+                {
+                    if (ownerForm != null && !ownerForm.IsDisposed && ownerForm.IsHandleCreated)
+                        return Screen.FromControl(ownerForm);
+                }
+                catch { }
+                return Screen.PrimaryScreen;
+            });
             try { overlay.Owner = ownerForm; } catch { }
         }
 
@@ -51,6 +60,9 @@ namespace SimpleVideo
         public void SetLivePosition(string pos) => overlay?.SetLivePosition(pos);
         public void SetVodDuration(int sec) => overlay?.SetDuration(sec);
         public void SetLiveDuration(int sec) => overlay?.SetLiveDuration(sec);
+        public void SetStyle(int opacity, int fontScale, int lanes, int screenIndex) => overlay?.SetStyle(opacity, fontScale, lanes, screenIndex);
+        public void SyncHostScreen() => overlay?.SyncHostScreen();
+        public void SetMergeDuplicates(bool enabled) => overlay?.SetMergeDuplicates(enabled);
 
         public void LoadVodDanmaku(List<DanmakuItem> items) => overlay?.LoadDanmaku(items);
         public void Clear() => overlay?.ClearFrame();

@@ -100,6 +100,7 @@ namespace SimpleVideo
                 ClearHole(host);
                 host.Hide();
                 host.Hidden = true;
+                host.ShowEdgeAnchorIfEnabled();
                 if (host.TrayIcon != null && !host.TrayBalloonShown)
                 {
                     try

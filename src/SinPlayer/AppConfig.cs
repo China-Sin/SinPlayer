@@ -23,6 +23,10 @@ namespace SimpleVideo
         public const int MinDebugLevel = 0, MaxDebugLevel = 4;
         public const int DefDur = 8, MinDur = 5, MaxDur = 15;
         public const int DefMaxCount = 30, MinMaxCount = 20, MaxMaxCount = 100;
+        public const int DefDmOpacity = 100, MinDmOpacity = 30, MaxDmOpacity = 100;
+        public const int DefDmFontScale = 100, MinDmFontScale = 60, MaxDmFontScale = 150;
+        public const int DefDmLanes = 4, MinDmLanes = 2, MaxDmLanes = 8;
+        public const int DefDmScreen = -1; // -1 = 跟随主窗口所在显示器；>=0 指定 Screen.AllScreens 索引
         public const int MinWinW = 300, MinWinH = 200, DefWinW = 1280, DefWinH = 720;
 
         /// <summary>当前配置结构版本。老配置读进来是 0；将来加字段/改语义时按版本逐级升级。</summary>
@@ -69,10 +73,21 @@ namespace SimpleVideo
             ["next_episode"] = "]",
             ["speed_down"] = "",
             ["speed_up"] = "",
+            ["toggle_video_only"] = "",
+            ["preset_1"] = "",
+            ["preset_2"] = "",
+            ["preset_3"] = "",
         };
         public bool auto_clear_cache { get; set; } = true;
         // 沉浸模式鼠标挖空半径（像素），<=0 关闭该效果
         public int mouse_hole_radius { get; set; } = DefHole;
+        // 窗口交互增强：拖动贴边磁吸 / 缩放锁定 16:9 比例 / 隐藏时显示屏幕边缘小锚点 / 小窗纯净视频模式
+        public bool snap_to_edge { get; set; } = true;
+        public bool lock_aspect_ratio { get; set; } = false;
+        public bool edge_anchor_enabled { get; set; } = true;
+        public bool video_only { get; set; } = false;
+        // 场景预设（默认 3 套：游戏攻略 / 写码小窗 / 默认全显），可一键切换并覆写保存当前状态
+        public List<ScenePreset> presets { get; set; } = CreateDefaultPresets();
         // 弹幕投影配置（点播）
         public DanmakuConfig danmaku { get; set; } = new DanmakuConfig();
         // 直播弹幕投影配置（独立开关/位置/持续/屏蔽词）
@@ -266,6 +281,7 @@ namespace SimpleVideo
             NormalizeDanmaku(cfg.danmaku);
             if (cfg.live_danmaku == null) cfg.live_danmaku = new DanmakuConfig();
             NormalizeDanmaku(cfg.live_danmaku);
+            NormalizePresets(cfg);
             // 手工写 "audio_sink_id": null 也会进来，下游全部按字符串比较，先归一成空串
             if (cfg.audio_sink_id == null) cfg.audio_sink_id = "";
             if (cfg.audio_sink_name == null) cfg.audio_sink_name = "";
@@ -283,9 +299,81 @@ namespace SimpleVideo
             if (d.position != "top" && d.position != "middle" && d.position != "bottom") d.position = "top";
             d.duration = Clamp(d.duration, MinDur, MaxDur, DefDur);
             d.max_count = Clamp(d.max_count, MinMaxCount, MaxMaxCount, DefMaxCount);
+            d.opacity = Clamp(d.opacity, MinDmOpacity, MaxDmOpacity, DefDmOpacity);
+            d.font_scale = Clamp(d.font_scale, MinDmFontScale, MaxDmFontScale, DefDmFontScale);
+            d.lanes = Clamp(d.lanes, MinDmLanes, MaxDmLanes, DefDmLanes);
+            if (d.screen_index < DefDmScreen) d.screen_index = DefDmScreen;
             // P1-5: 屏蔽词数量/长度钳制。UI 保存路径已限 200 条，但手工编辑 config.json 可以塞几千条，
             // 而每条都要参与匹配、且 FlushDmCapture 是在 UI 线程链路里调 ApplyDanmakuBlock 的。
             d.block_words = ClampBlockWords(d.block_words);
+        }
+
+        internal static List<ScenePreset> CreateDefaultPresets()
+        {
+            return new List<ScenePreset>
+            {
+                new ScenePreset
+                {
+                    name = "游戏攻略",
+                    geometry = null,
+                    opacity = 65,
+                    immersive = true,
+                    mouse_hole_radius = 120,
+                    danmaku_enabled = true,
+                    video_only = false,
+                },
+                new ScenePreset
+                {
+                    name = "写码小窗",
+                    geometry = new int[] { 60, 60, 640, 360 },
+                    opacity = 92,
+                    immersive = false,
+                    mouse_hole_radius = 0,
+                    danmaku_enabled = false,
+                    video_only = true,
+                },
+                new ScenePreset
+                {
+                    name = "默认全显",
+                    geometry = new int[] { 40, 40, DefWinW, DefWinH },
+                    opacity = 100,
+                    immersive = false,
+                    mouse_hole_radius = DefHole,
+                    danmaku_enabled = false,
+                    video_only = false,
+                },
+            };
+        }
+
+        internal static void NormalizePresets(AppConfig cfg)
+        {
+            if (cfg.presets == null || cfg.presets.Count == 0)
+            {
+                cfg.presets = CreateDefaultPresets();
+                return;
+            }
+            var defaults = CreateDefaultPresets();
+            var clean = new List<ScenePreset>();
+            for (int i = 0; i < cfg.presets.Count && clean.Count < 6; i++)
+            {
+                var p = cfg.presets[i];
+                if (p == null) continue;
+                p.name = string.IsNullOrWhiteSpace(p.name) ? ("预设 " + (clean.Count + 1)) : p.name.Trim();
+                if (p.name.Length > 24) p.name = p.name.Substring(0, 24);
+                p.opacity = ClampOnly(p.opacity <= 0 ? 100 : p.opacity, MinOpacity, MaxOpacity);
+                p.mouse_hole_radius = ClampOnly(p.mouse_hole_radius, MinHole, MaxHole);
+                if (p.geometry != null)
+                {
+                    if (p.geometry.Length != 4 || p.geometry[2] < MinWinW || p.geometry[3] < MinWinH)
+                        p.geometry = null;
+                }
+                clean.Add(p);
+            }
+            while (clean.Count < 3)
+            {
+                clean.Add(defaults[clean.Count]);
+            }
+            cfg.presets = clean;
         }
 
         /// <summary>P1-5: 屏蔽词钳制（去空、去重、单条 ≤200 字符、总数 ≤200 条）。</summary>
@@ -468,10 +556,29 @@ namespace SimpleVideo
         public List<string> block_words { get; set; } = new List<string>();
         // 最大同屏弹幕数（Direct2D 硬件合成，范围 20-100）
         public int max_count { get; set; } = AppConfig.DefMaxCount;
-        // 直播细分开关（仅 live_danmaku 生效）：礼物/系统/普通弹幕
+        // 直播细分开关（仅 live_danmaku 生效）：礼物/系统/普通弹幕/醒目留言(SC)
         public bool gift_enabled { get; set; } = true;
         public bool sys_enabled { get; set; } = true;
         public bool comment_enabled { get; set; } = true;
+        public bool sc_enabled { get; set; } = true;
+        // 弹幕投影样式与多屏配置（视频与直播保持字段对称，UI 统一调节并同步）
+        public int screen_index { get; set; } = AppConfig.DefDmScreen;
+        public int opacity { get; set; } = AppConfig.DefDmOpacity;
+        public int font_scale { get; set; } = AppConfig.DefDmFontScale;
+        public int lanes { get; set; } = AppConfig.DefDmLanes;
+        // 同屏重复弹幕合并（如 666 ×12）及直播礼物连击合并
+        public bool merge_duplicates { get; set; } = true;
+    }
+
+    public class ScenePreset
+    {
+        public string name { get; set; } = "";
+        public int[] geometry { get; set; }
+        public int opacity { get; set; } = 100;
+        public bool immersive { get; set; } = false;
+        public int mouse_hole_radius { get; set; } = AppConfig.DefHole;
+        public bool danmaku_enabled { get; set; } = false;
+        public bool video_only { get; set; } = false;
     }
 }
 

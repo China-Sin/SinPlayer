@@ -63,6 +63,13 @@ namespace SimpleVideo
             try
             {
                 string t = txt ?? ""; string c = cls ?? ""; string h = html ?? "";
+                // SC（醒目留言 / Super Chat）优先识别，独立高亮展示
+                bool isScCls = c.IndexOf("super-chat", StringComparison.OrdinalIgnoreCase) >= 0
+                    || c.IndexOf("superchat", StringComparison.OrdinalIgnoreCase) >= 0
+                    || h.IndexOf("super-chat", StringComparison.OrdinalIgnoreCase) >= 0
+                    || h.IndexOf("superchat", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isScTxt = t.Contains("醒目留言") || (t.Contains("SC") && (t.Contains("￥") || t.Contains("元") || t.Contains("电池")));
+                if (isScCls || isScTxt) return "sc";
                 bool hasGiftVerb = t.Contains("送出") || t.Contains("赠送") || t.Contains("投喂") || t.Contains("电池") || t.Contains("礼物");
                 if (hasGiftVerb) return "gift";
                 if (t.Contains("进入直播间")) return "sys";
@@ -73,6 +80,14 @@ namespace SimpleVideo
                 if (c.IndexOf("brush-prompt", StringComparison.OrdinalIgnoreCase)>=0 && (t.Contains("进入")||t.Contains("光临")||t.Contains("关注")||t.Contains("点赞")||t.Contains("分享"))) return "sys";
             } catch {}
             return "comment";
+        }
+
+        public static string ExtractLiveScContent(LiveChatRaw info, string fallbackTxt)
+        {
+            string res = ExtractLiveUserContent(info, fallbackTxt);
+            if (string.IsNullOrWhiteSpace(res)) res = (fallbackTxt ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (res.Length > 200) res = res.Substring(0, 200);
+            return res;
         }
 
         public static string ExtractLiveUserContent(LiveChatRaw info, string fallbackTxt)

@@ -60,7 +60,7 @@ namespace SimpleVideo
                         // FIX-20260915o: 页面整页重载后注入的沉浸态样式(sv_noscroll/sv_hidebili)与标志位全部随旧文档消失，
                         // 必须在这里补建，否则「沉浸模式下切了个视频」就退回带滚动条 + B 站原生导航栏的样子。
                         // 先补沉浸态再注工具栏：工具栏脚本读 window.__sv_immersive 决定是否隐藏自己。
-                        webView.CoreWebView2.DOMContentLoaded += (s2, e2) => { try { ImmersiveManager.EnsureImmersive(this, "domready"); InjectToolbarForce(); } catch { } try { PushPlaybackSpeed(); } catch { } try { AudioRestoreMicIfNeeded("domready"); PushAudioSink("domready"); CheckAudioBridge("domready"); } catch (Exception exA) { Log("audio domready ERR: " + exA.Message); } };
+                        webView.CoreWebView2.DOMContentLoaded += (s2, e2) => { try { ImmersiveManager.EnsureImmersive(this, "domready"); EnsureVideoOnly("domready"); InjectToolbarForce(); } catch { } try { PushPlaybackSpeed(); } catch { } try { AudioRestoreMicIfNeeded("domready"); PushAudioSink("domready"); CheckAudioBridge("domready"); } catch (Exception exA) { Log("audio domready ERR: " + exA.Message); } };
                         webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                         webView.CoreWebView2.Settings.AreDevToolsEnabled = false;
                         webView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -212,9 +212,21 @@ window.svApi = {
   live_danmaku_duration: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_danmaku_duration', args:[v]})); },
   live_danmaku_max: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_danmaku_max', args:[v]})); },
   danmaku_max: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'danmaku_max', args:[v]})); },
+  danmaku_opacity: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'danmaku_opacity', args:[v]})); },
+  danmaku_font_scale: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'danmaku_font_scale', args:[v]})); },
+  danmaku_lanes: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'danmaku_lanes', args:[v]})); },
+  danmaku_screen: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'danmaku_screen', args:[v]})); },
+  danmaku_merge_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'danmaku_merge_toggle'})); },
   live_danmaku_gift_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_danmaku_gift_toggle'})); },
   live_danmaku_sys_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_danmaku_sys_toggle'})); },
   live_danmaku_comment_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_danmaku_comment_toggle'})); },
+  live_danmaku_sc_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_danmaku_sc_toggle'})); },
+  preset_apply: function(i){ window.chrome.webview.postMessage(JSON.stringify({fn:'preset_apply', args:[i]})); },
+  preset_save: function(i){ window.chrome.webview.postMessage(JSON.stringify({fn:'preset_save', args:[i]})); },
+  snap_edge_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'snap_edge_toggle'})); },
+  lock_ratio_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'lock_ratio_toggle'})); },
+  edge_anchor_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'edge_anchor_toggle'})); },
+  video_only_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'video_only_toggle'})); },
   live_chat_log: function(m){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_chat_log', args:[m]})); },
   toolbar_delay: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'toolbar_delay', args:[v]})); },
   fs_zoom: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'fs_zoom', args:[v]})); },
@@ -517,9 +529,21 @@ window.svApi = {
                     case "live_danmaku_duration": { int v; if (int.TryParse(GetArg(msg, 0), out v)) LiveDanmakuDurationChanged(v); } break;
                     case "live_danmaku_max": { int v; if (int.TryParse(GetArg(msg, 0), out v)) LiveDanmakuMaxChanged(v); } break;
                     case "danmaku_max": { int v; if (int.TryParse(GetArg(msg, 0), out v)) DanmakuMaxChanged(v); } break;
+                    case "danmaku_opacity": { int v; if (int.TryParse(GetArg(msg, 0), out v)) DanmakuOpacityChanged(v); } break;
+                    case "danmaku_font_scale": { int v; if (int.TryParse(GetArg(msg, 0), out v)) DanmakuFontScaleChanged(v); } break;
+                    case "danmaku_lanes": { int v; if (int.TryParse(GetArg(msg, 0), out v)) DanmakuLanesChanged(v); } break;
+                    case "danmaku_screen": { int v; if (int.TryParse(GetArg(msg, 0), out v)) DanmakuScreenChanged(v); } break;
+                    case "danmaku_merge_toggle": ToggleDanmakuMerge(); break;
                     case "live_danmaku_gift_toggle": ToggleLiveGift(); break;
                     case "live_danmaku_sys_toggle": ToggleLiveSys(); break;
                     case "live_danmaku_comment_toggle": ToggleLiveComment(); break;
+                    case "live_danmaku_sc_toggle": ToggleLiveSc(); break;
+                    case "preset_apply": { int idx; if (int.TryParse(GetArg(msg, 0), out idx)) ApplyScenePreset(idx); } break;
+                    case "preset_save": { int idx; if (int.TryParse(GetArg(msg, 0), out idx)) SaveCurrentToPreset(idx); } break;
+                    case "snap_edge_toggle": ToggleSnapToEdge(); break;
+                    case "lock_ratio_toggle": ToggleLockAspectRatio(); break;
+                    case "edge_anchor_toggle": ToggleEdgeAnchor(); break;
+                    case "video_only_toggle": ToggleVideoOnly(); break;
                     case "live_chat_log": LogLiveChat(GetArg(msg, 0)); break;
                     case "danmaku_fetch": _ = RefreshDanmakuForCurrentUrl(); break;
                     case "seek_diag": Log("seekdiag " + GetArg(msg, 0)); break;

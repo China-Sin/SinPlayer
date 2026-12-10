@@ -592,6 +592,78 @@ namespace SimpleVideo
             Log("danmaku max -> " + v + " (sync live)");
         }
 
+        private void ApplyDanmakuStyleToOverlay()
+        {
+            var d = config.danmaku;
+            if (projectionManager != null)
+                projectionManager.SetStyle(d.opacity, d.font_scale, d.lanes, d.screen_index);
+            else
+                danmakuOverlay?.SetStyle(d.opacity, d.font_scale, d.lanes, d.screen_index);
+        }
+
+        private void DanmakuOpacityChanged(int v)
+        {
+            v = AppConfig.Clamp(v, AppConfig.MinDmOpacity, AppConfig.MaxDmOpacity, AppConfig.DefDmOpacity);
+            config.danmaku.opacity = v; config.live_danmaku.opacity = v;
+            ScheduleConfigSave();
+            ApplyDanmakuStyleToOverlay();
+            ShowToast("弹幕透明度 " + v + "%");
+            Log("danmaku opacity -> " + v + "%");
+        }
+
+        private void DanmakuFontScaleChanged(int v)
+        {
+            v = AppConfig.Clamp(v, AppConfig.MinDmFontScale, AppConfig.MaxDmFontScale, AppConfig.DefDmFontScale);
+            config.danmaku.font_scale = v; config.live_danmaku.font_scale = v;
+            ScheduleConfigSave();
+            ApplyDanmakuStyleToOverlay();
+            ShowToast("弹幕字号 " + v + "%");
+            Log("danmaku font_scale -> " + v + "%");
+        }
+
+        private void DanmakuLanesChanged(int v)
+        {
+            v = AppConfig.Clamp(v, AppConfig.MinDmLanes, AppConfig.MaxDmLanes, AppConfig.DefDmLanes);
+            config.danmaku.lanes = v; config.live_danmaku.lanes = v;
+            ScheduleConfigSave();
+            ApplyDanmakuStyleToOverlay();
+            ShowToast("弹幕轨道 " + v + " 行");
+            Log("danmaku lanes -> " + v);
+        }
+
+        private void DanmakuScreenChanged(int idx)
+        {
+            if (idx < AppConfig.DefDmScreen) idx = AppConfig.DefDmScreen;
+            config.danmaku.screen_index = idx; config.live_danmaku.screen_index = idx;
+            ScheduleConfigSave();
+            ApplyDanmakuStyleToOverlay();
+            string label = idx < 0 ? "跟随主窗口" : ("显示器 " + (idx + 1));
+            ShowToast("弹幕屏幕：" + label);
+            Log("danmaku screen -> " + idx);
+        }
+
+        private void ToggleDanmakuMerge()
+        {
+            bool next = !config.danmaku.merge_duplicates;
+            config.danmaku.merge_duplicates = next;
+            config.live_danmaku.merge_duplicates = next;
+            ScheduleConfigSave();
+            if (projectionManager != null) projectionManager.SetMergeDuplicates(next);
+            else danmakuOverlay?.SetMergeDuplicates(next);
+            RunJs("(function(){var cb=document.getElementById('sv_dm_merge');if(cb)cb.checked=" + (next ? "true" : "false") + ";})()");
+            ShowToast("重复弹幕合并 " + (next ? "已开启" : "已关闭"));
+            Log("danmaku merge -> " + next);
+        }
+
+        private void ToggleLiveSc()
+        {
+            config.live_danmaku.sc_enabled = !config.live_danmaku.sc_enabled;
+            ScheduleConfigSave();
+            RunJs("(function(){var cb=document.getElementById('sv_live_sc_enabled');if(cb)cb.checked=" + (config.live_danmaku.sc_enabled ? "true" : "false") + ";})()");
+            ShowToast("醒目留言(SC) " + (config.live_danmaku.sc_enabled ? "已开启" : "已关闭"));
+            Log("live sc -> " + config.live_danmaku.sc_enabled);
+        }
+
         private void SaveLiveDanmakuBlock(string text)
         {
             try
@@ -649,12 +721,18 @@ namespace SimpleVideo
                     string catPath = null;
                     if (cat == "gift") catPath = System.IO.Path.Combine(AppConfig.DataDir, "live_gift.log");
                     else if (cat == "sys") catPath = System.IO.Path.Combine(AppConfig.DataDir, "live_sys.log");
+                    else if (cat == "sc") catPath = System.IO.Path.Combine(AppConfig.DataDir, "live_sc.log");
                     else catPath = System.IO.Path.Combine(AppConfig.DataDir, "live_comment.log");
                     // 清洗：comment 只保留 用户ID：内容，无称号等级
                     string display = txt;
                     if (cat == "comment")
                     {
                         display = ExtractLiveUserContent(info, txt);
+                        if (string.IsNullOrWhiteSpace(display)) return;
+                    }
+                    else if (cat == "sc")
+                    {
+                        display = LiveDanmakuMonitor.ExtractLiveScContent(info, txt);
                         if (string.IsNullOrWhiteSpace(display)) return;
                     }
                     else if (cat == "sys")
@@ -671,18 +749,18 @@ namespace SimpleVideo
                     }
                     // 分流落盘（各自 20MB 轮转，缓冲批量刷写）
                     GetLiveLog(catPath).Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [" + cat + "] " + display + "\n");
-                    // 3. 投屏过滤（严格按三开关 + 屏蔽词）
+                    // 3. 投屏过滤（严格按四开关 + 屏蔽词）
                     if (!_isLive || danmakuOverlay == null) return;
                     if (!config.live_danmaku.enabled) return;
                     bool allow = true;
                     if (cat == "gift" && !config.live_danmaku.gift_enabled) allow = false;
                     if (cat == "sys" && !config.live_danmaku.sys_enabled) allow = false;
                     if (cat == "comment" && !config.live_danmaku.comment_enabled) allow = false;
+                    if (cat == "sc" && !config.live_danmaku.sc_enabled) allow = false;
                     if (!allow) return;
                     if (IsLiveBlocked(display)) { Log("live block hit ["+cat+"]: "+display); return; }
-                    // 去重（按清洗后 display）
-                    // P1-9: 标准 FIFO 去重窗口（原实现取的是 HashSet 枚举顺序的最后 400 个，不是最近 400 个）
-                    if (TryMarkLiveSeen(display)) return;
+                    // 去重（按清洗后 display；礼物连击交由 DanmakuOverlayForm 的 3.5s 聚合队列合并，不做短时去重丢弃）
+                    if (cat != "gift" && TryMarkLiveSeen(display)) return;
                     Log("live proj["+cat+"]: "+display);
                     if (this.InvokeRequired) this.BeginInvoke((Action)(() => danmakuOverlay.PushLiveDanmaku(display, cat)));
                     else danmakuOverlay.PushLiveDanmaku(display, cat);

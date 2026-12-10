@@ -18,6 +18,7 @@ namespace SimpleVideo
             "toggle_play", "seek_back", "seek_forward", "opacity_down", "opacity_up",
             "toggle_hide", "toggle_immersive", "toggle_maximize", "volume_up", "volume_down",
             "prev_episode", "next_episode", "speed_down", "speed_up",
+            "toggle_video_only", "preset_1", "preset_2", "preset_3",
         };
 
         private void SaveHotkeys(string json)
@@ -91,6 +92,10 @@ namespace SimpleVideo
                 case "next_episode": PrevNextEpisode(1); break;
                 case "speed_down": AdjustSpeed(-0.5); break;
                 case "speed_up": AdjustSpeed(0.5); break;
+                case "toggle_video_only": ToggleVideoOnly(); break;
+                case "preset_1": ApplyScenePreset(0); break;
+                case "preset_2": ApplyScenePreset(1); break;
+                case "preset_3": ApplyScenePreset(2); break;
                 // v2026.9.20.2: 删除 case "release_mouse"（接管鼠标功能整体移除）
                 // 诊断面板/自检导出已移除，不占任何快捷键
             }

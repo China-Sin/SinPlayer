@@ -8,7 +8,13 @@ namespace SimpleVideo
     internal class DanmakuOverlayForm : Form
     {
         private readonly AppConfig config;
-        private const int NUM_LANES = 4;
+        private int _laneCount = AppConfig.DefDmLanes;
+        private int _fontScale = AppConfig.DefDmFontScale;
+        private int _dmOpacity = AppConfig.DefDmOpacity;
+        private int _screenIndex = AppConfig.DefDmScreen;
+        private int _lastFontPx = 0;
+        private string _lastScreenDeviceName = "";
+        private Func<Screen> _hostScreenProvider;
         private const int PADDING_V = 6;
         private const int LANE_GAP = 10;
         private const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
@@ -17,6 +23,7 @@ namespace SimpleVideo
         private const string POSITION_BOTTOM = "bottom";
         private string _position = POSITION_TOP;
         private readonly List<ActiveItem> _items = new List<ActiveItem>();
+        private readonly List<DanmakuItem> _rawItems = new List<DanmakuItem>();
         private readonly List<DanmakuItem> _allItems = new List<DanmakuItem>();
         private int _nextIndex = 0;
         private double _videoTime = 0;
@@ -25,7 +32,7 @@ namespace SimpleVideo
         private bool _hasSample = false;
         private bool _lastPaused = false;
         private DateTime _lastLiveDequeue = DateTime.MinValue;
-        private readonly Queue<LivePending> _liveQueue = new Queue<LivePending>();
+        private readonly List<LivePending> _liveQueue = new List<LivePending>();
         private readonly System.Windows.Forms.Timer _tickTimer;
         private readonly System.Windows.Forms.Timer _keepTopTimer;
         private readonly object _lock = new object();
@@ -51,6 +58,7 @@ namespace SimpleVideo
         private static readonly Brush SharedWhite = Brushes.White;
         private static readonly Brush SharedGold = new SolidBrush(Color.FromArgb(255, 255, 215, 0));
         private static readonly Brush SharedSys = new SolidBrush(Color.FromArgb(255, 127, 224, 255));
+        private static readonly Brush SharedSc = new SolidBrush(Color.FromArgb(255, 255, 107, 129));
         private static readonly System.Drawing.Pen SharedStrokePen =
             new System.Drawing.Pen(Color.Black, 3f)
             { LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
@@ -63,6 +71,7 @@ namespace SimpleVideo
         private const uint ArgbWhite = 0xFFFFFFFF;
         private const uint ArgbGold = 0xFFFFD700;
         private const uint ArgbSys = 0xFF7FE0FF;
+        private const uint ArgbSc = 0xFFFF6B81;
         private const uint ArgbOpaque = 0xFF000000;
         private static readonly object _brushLock = new object();
         private static readonly Dictionary<uint, Brush> _brushCache = new Dictionary<uint, Brush>(64);
@@ -71,6 +80,7 @@ namespace SimpleVideo
             if (argb == ArgbWhite) return SharedWhite;
             if (argb == ArgbGold) return SharedGold;
             if (argb == ArgbSys) return SharedSys;
+            if (argb == ArgbSc) return SharedSc;
             lock (_brushLock)
             {
                 if (_brushCache.TryGetValue(argb, out var b)) return b;
@@ -105,15 +115,30 @@ namespace SimpleVideo
             public float width;
             public bool dark;
         }
-        private class LivePending { public string text; public string type; }
+        private class LivePending
+        {
+            public string text;
+            public string type;
+            public string mergeKey;
+            public string baseText;
+            public int count;
+            public DateTime enqueuedAt;
+        }
 
-        public DanmakuOverlayForm(AppConfig cfg)
+        public DanmakuOverlayForm(AppConfig cfg, Func<Screen> hostScreenProvider = null)
         {
             config = cfg;
+            _hostScreenProvider = hostScreenProvider;
             _position = cfg.danmaku.position ?? "top";
             _durSec = Math.Max(5, Math.Min(15, cfg.danmaku != null && cfg.danmaku.duration > 0 ? cfg.danmaku.duration : 8));
-            // 4K 百分比字体：屏高 2.6%（先于创建窗口句柄初始化字体与 D2D 设备，以便 CreateParams 决定是否启用 NOREDIRECTIONBITMAP）
-            int dynFont = Math.Max(28, Math.Min(72, (int)(Screen.PrimaryScreen.Bounds.Height * 0.026)));
+            _laneCount = AppConfig.Clamp(cfg.danmaku?.lanes ?? AppConfig.DefDmLanes, AppConfig.MinDmLanes, AppConfig.MaxDmLanes, AppConfig.DefDmLanes);
+            _fontScale = AppConfig.Clamp(cfg.danmaku?.font_scale ?? AppConfig.DefDmFontScale, AppConfig.MinDmFontScale, AppConfig.MaxDmFontScale, AppConfig.DefDmFontScale);
+            _dmOpacity = AppConfig.Clamp(cfg.danmaku?.opacity ?? AppConfig.DefDmOpacity, AppConfig.MinDmOpacity, AppConfig.MaxDmOpacity, AppConfig.DefDmOpacity);
+            _screenIndex = cfg.danmaku != null && cfg.danmaku.screen_index >= AppConfig.DefDmScreen ? cfg.danmaku.screen_index : AppConfig.DefDmScreen;
+            // 4K 百分比字体 × 用户字号倍率（先于创建窗口句柄初始化字体与 D2D 设备，以便 CreateParams 决定是否启用 NOREDIRECTIONBITMAP）
+            var initScr = ResolveTargetScreen();
+            int dynFont = CalcFontPixels(initScr.Bounds.Height, _fontScale);
+            _lastFontPx = dynFont;
             _font = new Font("Microsoft YaHei", dynFont, FontStyle.Bold, GraphicsUnit.Pixel);
             _gdiFontFamily = _font.FontFamily;
             _fontHeight = _font.Height;
@@ -214,20 +239,111 @@ namespace SimpleVideo
         }
 
         private int LaneHeight => _fontHeight + PADDING_V * 2 + LANE_GAP;
-        private int CalcWinHeight => LaneHeight * NUM_LANES;
+        private int CalcWinHeight => LaneHeight * _laneCount;
         // 统一像素速度：屏宽 / 横穿秒数，与单条弹幕字数无关（修复长弹幕滑得快的问题）
         private float BaseSpeed => Math.Max(60f, this.Width / (float)_durSec);
 
+        private static int CalcFontPixels(int screenHeight, int fontScalePercent)
+        {
+            double basePx = Math.Max(28.0, Math.Min(72.0, screenHeight * 0.026));
+            int scaled = (int)Math.Round(basePx * (fontScalePercent / 100.0));
+            return Math.Max(18, Math.Min(108, scaled));
+        }
+
+        private Screen ResolveTargetScreen()
+        {
+            try
+            {
+                var all = Screen.AllScreens;
+                if (all != null && all.Length > 0)
+                {
+                    if (_screenIndex >= 0 && _screenIndex < all.Length)
+                        return all[_screenIndex];
+                    if (_hostScreenProvider != null)
+                    {
+                        var hs = _hostScreenProvider();
+                        if (hs != null) return hs;
+                    }
+                    return Screen.PrimaryScreen ?? all[0];
+                }
+            }
+            catch { }
+            return Screen.PrimaryScreen;
+        }
+
+        private void RebuildFontIfNeeded(int screenHeight)
+        {
+            int px = CalcFontPixels(screenHeight, _fontScale);
+            if (px == _lastFontPx && _font != null) return;
+            _lastFontPx = px;
+            var oldFont = _font;
+            var oldFamily = _gdiFontFamily;
+            _font = new Font("Microsoft YaHei", px, FontStyle.Bold, GraphicsUnit.Pixel);
+            _gdiFontFamily = _font.FontFamily;
+            _fontHeight = _font.Height;
+            lock (_lock)
+            {
+                ClearItemsLocked();
+            }
+            if (_d2d != null)
+            {
+                _d2d.SetFont(_font);
+                _d2d.InvalidateSprites();
+            }
+            if (oldFamily != null && !ReferenceEquals(oldFamily, _gdiFontFamily))
+            {
+                try { oldFamily.Dispose(); } catch { }
+            }
+            try { oldFont?.Dispose(); } catch { }
+        }
+
+        public void SyncHostScreen()
+        {
+            if (_screenIndex >= 0) return; // 用户指定了固定显示器，不随主窗口切换
+            var scr = ResolveTargetScreen();
+            string dev = scr?.DeviceName ?? "";
+            if (dev != _lastScreenDeviceName)
+            {
+                UpdateGeometry();
+            }
+        }
+
+        public void SetStyle(int opacity, int fontScale, int lanes, int screenIndex)
+        {
+            _dmOpacity = AppConfig.Clamp(opacity, AppConfig.MinDmOpacity, AppConfig.MaxDmOpacity, AppConfig.DefDmOpacity);
+            _fontScale = AppConfig.Clamp(fontScale, AppConfig.MinDmFontScale, AppConfig.MaxDmFontScale, AppConfig.DefDmFontScale);
+            _laneCount = AppConfig.Clamp(lanes, AppConfig.MinDmLanes, AppConfig.MaxDmLanes, AppConfig.DefDmLanes);
+            _screenIndex = screenIndex >= AppConfig.DefDmScreen ? screenIndex : AppConfig.DefDmScreen;
+            if (_d2d == null && IsHandleCreated)
+            {
+                try { this.Opacity = _dmOpacity / 100.0; } catch { }
+            }
+            UpdateGeometry();
+        }
+
+        public void SetMergeDuplicates(bool enabled)
+        {
+            config.danmaku.merge_duplicates = enabled;
+            config.live_danmaku.merge_duplicates = enabled;
+            if (!_isLiveMode && _rawItems.Count > 0)
+            {
+                RebuildVodItemsLocked();
+            }
+        }
+
         public void UpdateGeometry()
         {
-            var scr = Screen.PrimaryScreen.Bounds;
+            var targetScr = ResolveTargetScreen();
+            _lastScreenDeviceName = targetScr?.DeviceName ?? "";
+            var scr = targetScr.Bounds;
+            RebuildFontIfNeeded(scr.Height);
             int w = scr.Width;
-            int h = CalcWinHeight;
-            int x = 0;
+            int h = Math.Min(scr.Height - 40, CalcWinHeight);
+            int x = scr.Left;
             int y;
-            if (_position == POSITION_TOP) y = 30;
-            else if (_position == POSITION_MIDDLE) y = (scr.Height - h) / 2;
-            else y = scr.Height - h - 30;
+            if (_position == POSITION_TOP) y = scr.Top + 30;
+            else if (_position == POSITION_MIDDLE) y = scr.Top + (scr.Height - h) / 2;
+            else y = scr.Top + scr.Height - h - 30;
             this.Bounds = new Rectangle(x, y, w, h);
             if (_d2d != null && IsHandleCreated)
             {
@@ -326,10 +442,68 @@ namespace SimpleVideo
             if (string.IsNullOrWhiteSpace(text)) return;
             text = text.Trim();
             if (text.Length == 0 || text.Length > 250) return;
+            string tp = type ?? "comment";
+            bool mergeOn = config.live_danmaku.merge_duplicates;
+            var now = DateTime.UtcNow;
+
             lock (_lock)
             {
-                if (_liveQueue.Count >= 150) _liveQueue.Dequeue();
-                _liveQueue.Enqueue(new LivePending { text = text, type = type ?? "comment" });
+                if (mergeOn && (tp == "comment" || tp == "gift"))
+                {
+                    string mKey = "";
+                    string bText = text;
+                    int addCount = 1;
+                    if (tp == "comment")
+                    {
+                        mKey = "c:" + DanmakuMerger.ExtractLiveCommentBody(text, out bText);
+                    }
+                    else
+                    {
+                        var parsed = DanmakuMerger.ParseLiveGift(text);
+                        mKey = "g:" + parsed.Key;
+                        bText = parsed.BaseText;
+                        addCount = Math.Max(1, parsed.Count);
+                    }
+
+                    if (mKey.Length > 2)
+                    {
+                        double winSec = tp == "gift" ? 3.5 : 3.0;
+                        for (int i = _liveQueue.Count - 1; i >= 0; i--)
+                        {
+                            var q = _liveQueue[i];
+                            if (q.type == tp && q.mergeKey == mKey && (now - q.enqueuedAt).TotalSeconds <= winSec)
+                            {
+                                q.count += addCount;
+                                q.text = q.baseText + " ×" + q.count;
+                                q.enqueuedAt = now;
+                                return;
+                            }
+                        }
+                    }
+
+                    if (_liveQueue.Count >= 150) _liveQueue.RemoveAt(0);
+                    _liveQueue.Add(new LivePending
+                    {
+                        text = text,
+                        type = tp,
+                        mergeKey = mKey,
+                        baseText = bText,
+                        count = addCount,
+                        enqueuedAt = now,
+                    });
+                    return;
+                }
+
+                if (_liveQueue.Count >= 150) _liveQueue.RemoveAt(0);
+                _liveQueue.Add(new LivePending
+                {
+                    text = text,
+                    type = tp,
+                    mergeKey = "",
+                    baseText = text,
+                    count = 1,
+                    enqueuedAt = now,
+                });
             }
         }
 
@@ -337,12 +511,14 @@ namespace SimpleVideo
         {
             if (_liveQueue.Count == 0) return;
             if ((now - _lastLiveDequeue).TotalMilliseconds < 45) return; // 平滑间隔 45ms，支撑同屏 100 条
-            var pend = _liveQueue.Dequeue();
+            var pend = _liveQueue[0];
+            _liveQueue.RemoveAt(0);
             string txt = pend.text;
             string tp = pend.type;
             uint fore = ArgbWhite;
             if (tp == "gift") { fore = ArgbGold; txt = "[礼物] " + txt; }
             else if (tp == "sys") { fore = ArgbSys; txt = "[系统] " + txt; }
+            else if (tp == "sc") { fore = ArgbSc; txt = "[SC] " + txt; }
             int lane;
             var it = MakeItem(txt, fore, winW, out lane);
             _items.Add(it);
@@ -381,7 +557,7 @@ namespace SimpleVideo
                 else if (queued - winW > 420) startX = winW + 40 + ((unchecked(_spawnSeq++) * 37) % 160); // 高密度防远端积压延迟，错位入场不完全叠字
                 else startX = queued;
             }
-            float laneH = (float)this.Height / NUM_LANES;
+            float laneH = (float)this.Height / Math.Max(1, _laneCount);
             if (laneH < 10) laneH = _fontHeight + PADDING_V * 2 + LANE_GAP;
             int itemH = sp != null && sp.Height > 0 ? sp.Height : _fontHeight;
             float y = ln * laneH + (laneH - itemH) / 2f;
@@ -439,15 +615,17 @@ namespace SimpleVideo
 
         private int PickLane(float spriteW, float winW)
         {
-            float[] rightmost = new float[NUM_LANES];
-            for (int l = 0; l < NUM_LANES; l++) rightmost[l] = float.MinValue;
+            int lanes = Math.Max(1, _laneCount);
+            float[] rightmost = new float[lanes];
+            for (int l = 0; l < lanes; l++) rightmost[l] = float.MinValue;
             foreach (var it in _items)
             {
+                if (it.lane < 0 || it.lane >= lanes) continue;
                 float r = it.x + it.width;
                 if (r > rightmost[it.lane]) rightmost[it.lane] = r;
             }
             int best = 0; float bestR = float.MaxValue;
-            for (int l = 0; l < NUM_LANES; l++)
+            for (int l = 0; l < lanes; l++)
             {
                 float r = rightmost[l] == float.MinValue ? 0 : rightmost[l];
                 if (r < bestR) { bestR = r; best = l; }
@@ -475,7 +653,7 @@ namespace SimpleVideo
                     _drawBuf[i].Y = it.y;
                 }
             }
-            _d2d.Render(_drawBuf, count);
+            _d2d.Render(_drawBuf, count, _dmOpacity / 100f);
         }
 
         private void OnTick(object s, EventArgs e)
@@ -550,7 +728,7 @@ namespace SimpleVideo
             if (_frameActive || _wasActive)
             {
                 if (_d2d != null && _d2d.IsBound)
-                    _d2d.Render(_drawBuf, drawCount);
+                    _d2d.Render(_drawBuf, drawCount, _dmOpacity / 100f);
                 else
                     this.Invalidate();
             }
@@ -601,32 +779,41 @@ namespace SimpleVideo
             base.Dispose(disposing);
         }
 
-        public void ClearFrame() { ClearAll(); lock (_lock) { _allItems.Clear(); _nextIndex = 0; } }
+        public void ClearFrame() { ClearAll(); lock (_lock) { _rawItems.Clear(); _allItems.Clear(); _nextIndex = 0; } }
+
+        private void RebuildVodItemsLocked()
+        {
+            bool hasActive = _items.Count > 0;
+            _allItems.Clear();
+            var source = config.danmaku.merge_duplicates
+                ? DanmakuMerger.MergeVodItems(_rawItems, 4.0)
+                : _rawItems;
+            _allItems.AddRange(source);
+            _nextIndex = 0;
+            if (hasActive)
+            {
+                while (_nextIndex < _allItems.Count && _allItems[_nextIndex].Time <= _videoTime) _nextIndex++;
+            }
+            else
+            {
+                while (_nextIndex < _allItems.Count && _allItems[_nextIndex].Time < _videoTime) _nextIndex++;
+            }
+        }
 
         public void LoadDanmaku(List<DanmakuItem> items)
         {
             lock (_lock)
             {
-                bool hasActive = _items.Count > 0;
-                _allItems.Clear();
+                _rawItems.Clear();
                 if (items != null)
                     foreach (var it in items)
                     {
                         // 云屏蔽：与播放器默认行为一致（weight<3 隐藏）
                         if (it.Weight >= 0 && it.Weight < 3) continue;
-                        _allItems.Add(it);
+                        _rawItems.Add(it);
                     }
-                _allItems.Sort((a, b) => a.Time.CompareTo(b.Time));
-                _nextIndex = 0;
-                if (hasActive)
-                {
-                    // 增量分段到达（dmcap）：保留屏幕上正在飘行的弹幕，不清空 _items
-                    while (_nextIndex < _allItems.Count && _allItems[_nextIndex].Time <= _videoTime) _nextIndex++;
-                }
-                else
-                {
-                    while (_nextIndex < _allItems.Count && _allItems[_nextIndex].Time < _videoTime) _nextIndex++;
-                }
+                _rawItems.Sort((a, b) => a.Time.CompareTo(b.Time));
+                RebuildVodItemsLocked();
             }
             if (_d2d == null) this.Invalidate();
         }

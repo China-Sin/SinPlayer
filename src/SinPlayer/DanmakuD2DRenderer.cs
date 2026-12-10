@@ -513,14 +513,21 @@ namespace SimpleVideo
             }
         }
 
-        public bool ClearFrame()
+        public void InvalidateSprites()
         {
-            return Render(Array.Empty<DrawInstance>(), 0);
+            ReleaseAllGpuSpritesOnly();
+            _sprites.Clear();
         }
 
-        public bool Render(DrawInstance[] instances, int count)
+        public bool ClearFrame()
+        {
+            return Render(Array.Empty<DrawInstance>(), 0, 1.0f);
+        }
+
+        public bool Render(DrawInstance[] instances, int count, float opacity = 1.0f)
         {
             if (_disposed || !IsBound) return false;
+            float op = opacity < 0.05f ? 0.05f : (opacity > 1.0f ? 1.0f : opacity);
 
             VtblRenderTargetBeginDraw(_d2dContext);
             var clear = new D2D1_COLOR_F { R = 0f, G = 0f, B = 0f, A = 0f };
@@ -542,7 +549,7 @@ namespace SimpleVideo
                     Right = inst.X + sp.Width,
                     Bottom = inst.Y + sp.Height
                 };
-                VtblRenderTargetDrawBitmap(_d2dContext, sp.GpuBitmap, &dst, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, IntPtr.Zero);
+                VtblRenderTargetDrawBitmap(_d2dContext, sp.GpuBitmap, &dst, op, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, IntPtr.Zero);
             }
 
             int hr = VtblRenderTargetEndDraw(_d2dContext, null, null);

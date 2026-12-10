@@ -37,6 +37,7 @@ namespace SimpleVideo
         private string currentBvid = null;
         private string currentDanmakuKey = null;
         private NotifyIcon trayIcon;
+        private EdgeAnchorForm edgeAnchor;
         private bool trayBalloonShown = false;
         private DateTime lastImmersiveToggle = DateTime.MinValue;
         private int lastHoleRadius = 120;
@@ -412,7 +413,11 @@ namespace SimpleVideo
         private void InitWindowEvents()
         {
             this.FormClosing += MainForm_FormClosing;
-            this.Move += (s, e) => SaveGeometry();
+            this.Move += (s, e) =>
+            {
+                SaveGeometry();
+                try { projectionManager?.SyncHostScreen(); } catch { }
+            };
             this.Resize += (s, e) =>
             {
                 if (WindowState == FormWindowState.Maximized) maximized = true;
@@ -421,6 +426,237 @@ namespace SimpleVideo
             };
             // 焦点移出软件（点击其它窗口/桌面）时关闭所有设置弹层；地址栏聚焦后点外部导致 blur 丢失时在此兜底恢复热键
             this.Deactivate += (s, e) => { if (DateTime.Now < _suppressCloseUntil) return; CloseAllPopups(); _modalOpen = false; try { hotkeys?.Resume(); } catch {} };
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == NativeMethods.WM_MOVING && config != null && config.snap_to_edge && !immersive && this.WindowState == FormWindowState.Normal)
+            {
+                try
+                {
+                    var rc = System.Runtime.InteropServices.Marshal.PtrToStructure<NativeMethods.RECT>(m.LParam);
+                    var rect = Rectangle.FromLTRB(rc.Left, rc.Top, rc.Right, rc.Bottom);
+                    var scr = Screen.FromRectangle(rect);
+                    var snapped = WindowGeometryHelper.SnapToWorkArea(rect, scr.WorkingArea, WindowGeometryHelper.DefaultSnapThreshold);
+                    rc.Left = snapped.Left; rc.Top = snapped.Top; rc.Right = snapped.Right; rc.Bottom = snapped.Bottom;
+                    System.Runtime.InteropServices.Marshal.StructureToPtr(rc, m.LParam, true);
+                }
+                catch { }
+            }
+            else if (m.Msg == NativeMethods.WM_SIZING && config != null && !immersive && this.WindowState == FormWindowState.Normal)
+            {
+                bool lockRatio = config.lock_aspect_ratio || (Control.ModifierKeys & Keys.Shift) != 0;
+                if (lockRatio)
+                {
+                    try
+                    {
+                        var rc = System.Runtime.InteropServices.Marshal.PtrToStructure<NativeMethods.RECT>(m.LParam);
+                        var rect = Rectangle.FromLTRB(rc.Left, rc.Top, rc.Right, rc.Bottom);
+                        int ncW = Math.Max(0, this.Width - this.ClientSize.Width);
+                        int ncH = Math.Max(0, this.Height - this.ClientSize.Height);
+                        var fitted = WindowGeometryHelper.EnforceAspectRatio(rect, (int)m.WParam, ncW, ncH);
+                        rc.Left = fitted.Left; rc.Top = fitted.Top; rc.Right = fitted.Right; rc.Bottom = fitted.Bottom;
+                        System.Runtime.InteropServices.Marshal.StructureToPtr(rc, m.LParam, true);
+                    }
+                    catch { }
+                }
+            }
+            base.WndProc(ref m);
+        }
+
+        internal void ShowEdgeAnchorIfEnabled()
+        {
+            if (config == null || !config.edge_anchor_enabled) return;
+            try
+            {
+                if (edgeAnchor == null || edgeAnchor.IsDisposed)
+                {
+                    edgeAnchor = new EdgeAnchorForm(() =>
+                    {
+                        if (!IsDisposed && IsHandleCreated)
+                            BeginInvoke((Action)(() => RestoreWindow("anchor")));
+                    });
+                }
+                Screen scr = Screen.PrimaryScreen;
+                try { if (IsHandleCreated) scr = Screen.FromHandle(this.Handle); } catch { }
+                edgeAnchor.ShowAtEdge(scr);
+            }
+            catch (Exception ex) { Log("edgeAnchor show ERR: " + ex.Message); }
+        }
+
+        internal void HideEdgeAnchor()
+        {
+            try { if (edgeAnchor != null && !edgeAnchor.IsDisposed && edgeAnchor.Visible) edgeAnchor.Hide(); } catch { }
+        }
+
+        internal void ApplyScenePreset(int index)
+        {
+            try
+            {
+                if (config?.presets == null || index < 0 || index >= config.presets.Count) return;
+                var p = config.presets[index];
+                if (p == null) return;
+
+                // 1) 沉浸模式
+                if (immersive != p.immersive)
+                {
+                    ToggleImmersive();
+                }
+
+                // 2) 窗口几何（非沉浸且预设指定了 geometry 时应用）
+                if (!immersive && p.geometry != null && p.geometry.Length == 4)
+                {
+                    if (this.WindowState != FormWindowState.Normal) this.WindowState = FormWindowState.Normal;
+                    this.Bounds = new Rectangle(p.geometry[0], p.geometry[1], p.geometry[2], p.geometry[3]);
+                    config.geometry = new int[] { p.geometry[0], p.geometry[1], p.geometry[2], p.geometry[3] };
+                }
+
+                // 3) 透明度 & 挖空半径
+                config.opacity = AppConfig.ClampOnly(p.opacity, AppConfig.MinOpacity, AppConfig.MaxOpacity);
+                ApplyOpacity();
+                if (immersive) SetClickThrough(true);
+                ImmersiveManager.SyncOpacityUi(this, config.opacity);
+
+                config.mouse_hole_radius = AppConfig.ClampOnly(p.mouse_hole_radius, AppConfig.MinHole, AppConfig.MaxHole);
+                if (config.mouse_hole_radius > 0) lastHoleRadius = config.mouse_hole_radius;
+                if (immersive)
+                {
+                    if (config.mouse_hole_radius > 0) StartHoleTimer();
+                    else { StopHoleTimer(); ClearHole(); }
+                }
+
+                // 4) 弹幕开关（按当前直播/点播模式同步）
+                if (_isLive)
+                {
+                    config.live_danmaku.enabled = p.danmaku_enabled;
+                    projectionManager?.SetLiveEnabled(p.danmaku_enabled);
+                }
+                else
+                {
+                    config.danmaku.enabled = p.danmaku_enabled;
+                    projectionManager?.SetVodEnabled(p.danmaku_enabled);
+                }
+
+                // 5) 纯净视频模式
+                SetVideoOnly(p.video_only, silentToast: true);
+
+                ScheduleConfigSave();
+                RunJs("(function(){var hs=document.getElementById('sv_hole_slider');if(hs){hs.value='" + config.mouse_hole_radius + "';if(window.svPaintRange)window.svPaintRange(hs);}var hv=document.getElementById('sv_hole_val');if(hv)hv.textContent='" + config.mouse_hole_radius + "px';var dm=document.getElementById('sv_dm_enabled');if(dm)dm.checked=" + (config.danmaku.enabled ? "true" : "false") + ";var ldm=document.getElementById('sv_live_dm_enabled');if(ldm)ldm.checked=" + (config.live_danmaku.enabled ? "true" : "false") + ";var dms=document.getElementById('sv_dm_menu_state');if(dms)dms.textContent='（" + (config.danmaku.enabled ? "开" : "关") + "）';var ldms=document.getElementById('sv_live_dm_menu_state');if(ldms)ldms.textContent='（" + (config.live_danmaku.enabled ? "开" : "关") + "）';})()");
+                ShowToast("已切换预设：" + p.name);
+                Log("preset apply #" + index + " (" + p.name + ")");
+            }
+            catch (Exception ex) { Log("ApplyScenePreset ERR: " + ex.Message); }
+        }
+
+        internal void SaveCurrentToPreset(int index)
+        {
+            try
+            {
+                if (config?.presets == null || index < 0 || index >= config.presets.Count) return;
+                var p = config.presets[index];
+                if (p == null) return;
+                if (!immersive && this.WindowState == FormWindowState.Normal)
+                {
+                    p.geometry = new int[] { this.Left, this.Top, this.Width, this.Height };
+                }
+                p.opacity = config.opacity;
+                p.immersive = immersive;
+                p.mouse_hole_radius = config.mouse_hole_radius;
+                p.danmaku_enabled = _isLive ? config.live_danmaku.enabled : config.danmaku.enabled;
+                p.video_only = config.video_only;
+                ScheduleConfigSave();
+                ShowToast("已保存当前状态到「" + p.name + "」");
+                Log("preset save #" + index + " (" + p.name + ")");
+            }
+            catch (Exception ex) { Log("SaveCurrentToPreset ERR: " + ex.Message); }
+        }
+
+        internal void ToggleSnapToEdge()
+        {
+            config.snap_to_edge = !config.snap_to_edge;
+            ScheduleConfigSave();
+            RunJs("(function(){var el=document.getElementById('sv_snap_edge');if(el)el.checked=" + (config.snap_to_edge ? "true" : "false") + ";})()");
+            ShowToast("贴边磁吸 " + (config.snap_to_edge ? "已开启" : "已关闭"));
+            Log("snap_to_edge -> " + config.snap_to_edge);
+        }
+
+        internal void ToggleLockAspectRatio()
+        {
+            config.lock_aspect_ratio = !config.lock_aspect_ratio;
+            ScheduleConfigSave();
+            RunJs("(function(){var el=document.getElementById('sv_lock_ratio');if(el)el.checked=" + (config.lock_aspect_ratio ? "true" : "false") + ";})()");
+            ShowToast("锁定 16:9 比例 " + (config.lock_aspect_ratio ? "已开启" : "已关闭"));
+            Log("lock_aspect_ratio -> " + config.lock_aspect_ratio);
+        }
+
+        internal void ToggleEdgeAnchor()
+        {
+            config.edge_anchor_enabled = !config.edge_anchor_enabled;
+            ScheduleConfigSave();
+            if (!config.edge_anchor_enabled) HideEdgeAnchor();
+            else if (hidden) ShowEdgeAnchorIfEnabled();
+            RunJs("(function(){var el=document.getElementById('sv_edge_anchor');if(el)el.checked=" + (config.edge_anchor_enabled ? "true" : "false") + ";})()");
+            ShowToast("边缘隐藏锚点 " + (config.edge_anchor_enabled ? "已开启" : "已关闭"));
+            Log("edge_anchor_enabled -> " + config.edge_anchor_enabled);
+        }
+
+        internal void ToggleVideoOnly() => SetVideoOnly(!config.video_only, silentToast: false);
+
+        internal void SetVideoOnly(bool enabled, bool silentToast = false)
+        {
+            config.video_only = enabled;
+            ScheduleConfigSave();
+            if (enabled) EnsureVideoOnly("toggle");
+            else RemoveVideoOnly();
+            RunJs("(function(){var el=document.getElementById('sv_video_only');if(el)el.checked=" + (enabled ? "true" : "false") + ";})()");
+            if (!silentToast) ShowToast("纯净视频模式 " + (enabled ? "已开启" : "已关闭"));
+            Log("video_only -> " + enabled);
+        }
+
+        internal void EnsureVideoOnly(string reason)
+        {
+            if (config == null || !config.video_only) return;
+            string js = @"(function(){try{
+  var cssId='sv_video_only_css';
+  if(!document.getElementById(cssId)){
+    var st=document.createElement('style'); st.id=cssId;
+    st.textContent='html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}[data-sv-vo-target=""1""]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;z-index:2147483630!important;background:#000!important;transform:none!important;}[data-sv-vo-target=""1""] video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important;}';
+    document.head.appendChild(st);
+  }
+  function pickTarget(){
+    var sels=['.bpx-player-container','#bilibili-player','.live-player-mounter','.html5-video-player'];
+    for(var i=0;i<sels.length;i++){ var el=document.querySelector(sels[i]); if(el && el.querySelector('video')) return el; }
+    var v=" + VideoPickJs + @";
+    if(!v) return null;
+    return v;
+  }
+  function apply(){
+    if(!window.__svVideoOnly) return;
+    var t=pickTarget();
+    if(!t) return;
+    var old=document.querySelector('[data-sv-vo-target=""1""]');
+    if(old && old!==t) old.removeAttribute('data-sv-vo-target');
+    t.setAttribute('data-sv-vo-target','1');
+  }
+  window.__svVideoOnly=true;
+  apply();
+  if(!window.__svVoTimer){
+    window.__svVoTimer=setInterval(function(){ try{ if(window.__svVideoOnly) apply(); }catch(e){} }, 1200);
+  }
+}catch(e){}})()";
+            RunJs(js);
+        }
+
+        internal void RemoveVideoOnly()
+        {
+            string js = @"(function(){try{
+  window.__svVideoOnly=false;
+  if(window.__svVoTimer){ clearInterval(window.__svVoTimer); window.__svVoTimer=null; }
+  var st=document.getElementById('sv_video_only_css'); if(st) st.remove();
+  var els=document.querySelectorAll('[data-sv-vo-target=""1""]');
+  for(var i=0;i<els.length;i++) els[i].removeAttribute('data-sv-vo-target');
+}catch(e){}})()";
+            RunJs(js);
         }
 
         // FIX-20260915n(P1-2): WS_EX_LAYERED 从「靠调用顺序」变成显式不变量。
@@ -737,6 +973,7 @@ namespace SimpleVideo
             // 于是 hidden 标记与 WindowState 都不复位，表现成「按 9 唤不回、置顶像失效」
             //（窗口其实被 Show 出来了，但还是最小化状态，看不见也没法压在别人上面）。
             // 这里改成无条件复位三件事：可见、hidden 标记、最小化态。
+            HideEdgeAnchor();
             this.Show();
             hidden = false;
             if (this.WindowState == FormWindowState.Minimized) this.WindowState = FormWindowState.Normal;
@@ -1068,6 +1305,7 @@ namespace SimpleVideo
             configReloadTimer?.Stop();
             configReloadTimer?.Dispose();
             try { configWatcher?.Dispose(); } catch { }
+            try { edgeAnchor?.Close(); edgeAnchor?.Dispose(); } catch { }
             try { trayMenu?.Close(); trayMenu?.Dispose(); } catch { }
             try { if (trayIcon != null) { trayIcon.Visible = false; trayIcon.Dispose(); } } catch { }
             ClearHole();

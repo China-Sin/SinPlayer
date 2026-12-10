@@ -73,6 +73,8 @@ namespace SimpleVideo
         public const int WM_SYSKEYDOWN = 0x0104;
         public const int WM_SYSKEYUP = 0x0105;
         public const int WM_HOTKEY = 0x0312;
+        public const int WM_SIZING = 0x0214;
+        public const int WM_MOVING = 0x0216;
         public const int WM_MBUTTONDOWN = 0x0207;
         public const int WM_MBUTTONUP = 0x0208;
         public const int WM_XBUTTONDOWN = 0x020B;

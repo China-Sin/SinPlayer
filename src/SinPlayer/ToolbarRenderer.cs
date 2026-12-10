@@ -72,6 +72,11 @@ namespace SimpleVideo
             public DanmakuConfig live_danmaku { get; set; }
             public int toolbar_hide_ms { get; set; }
             public int toast_duration { get; set; }
+            public bool snap_to_edge { get; set; }
+            public bool lock_aspect_ratio { get; set; }
+            public bool edge_anchor_enabled { get; set; }
+            public bool video_only { get; set; }
+            public List<ScenePreset> presets { get; set; }
         }
 
         private string BuildRenderSig()
@@ -86,6 +91,11 @@ namespace SimpleVideo
                     live_danmaku = c.live_danmaku,
                     toolbar_hide_ms = c.toolbar_hide_ms,
                     toast_duration = c.toast_duration,
+                    snap_to_edge = c.snap_to_edge,
+                    lock_aspect_ratio = c.lock_aspect_ratio,
+                    edge_anchor_enabled = c.edge_anchor_enabled,
+                    video_only = c.video_only,
+                    presets = c.presets,
                 });
             }
             catch { return ""; }
@@ -414,17 +424,19 @@ namespace SimpleVideo
   }};
   window.svToggleTbDelay=function(){{ var o=document.getElementById('sv_tb_delay_opts'); if(!o) return; o.classList.toggle('open'); }};
   window.svPickTbDelay=function(v){{ var o=document.getElementById('sv_tb_delay_opts'); if(o) o.classList.remove('open'); var lab=document.getElementById('sv_tb_delay_label'); var map={{0:'不自动隐藏',5000:'5 秒',10000:'10 秒',30000:'30 秒',60000:'60 秒'}}; if(lab) lab.textContent=map[v]||v; var opts=document.querySelectorAll('#sv_tb_delay_opts div'); opts.forEach(function(d){{ if(parseInt(d.getAttribute('data-v'))===v) d.classList.add('active'); else d.classList.remove('active'); }}); window.svApi.toolbar_delay(String(v)); }};
-  // 统一收起非模态浮层（收藏下拉 + 自动隐藏下拉），供 C# 在「点到窗口外」时调用
-  window.svCloseFloats=function(){{ try{{ var o=document.getElementById('sv_tb_delay_opts'); if(o) o.classList.remove('open'); var w=document.getElementById('sv_label_wrap'); if(w) w.classList.remove('open'); window.svSyncFloatState(); }}catch(e){{}} }};
+  window.svToggleDmScreen=function(){{ var o=document.getElementById('sv_dm_scr_opts'); if(!o) return; o.classList.toggle('open'); }};
+  window.svPickDmScreen=function(v,label){{ var o=document.getElementById('sv_dm_scr_opts'); if(o) o.classList.remove('open'); var lab=document.getElementById('sv_dm_scr_label'); if(lab) lab.textContent=label||(v<0?'跟随主窗口':'显示器 '+(v+1)); var opts=document.querySelectorAll('#sv_dm_scr_opts div'); opts.forEach(function(d){{ if(parseInt(d.getAttribute('data-v'))===v) d.classList.add('active'); else d.classList.remove('active'); }}); window.svApi.danmaku_screen(String(v)); }};
+  // 统一收起非模态浮层（收藏下拉 + 自动隐藏下拉 + 弹幕屏幕下拉），供 C# 在「点到窗口外」时调用
+  window.svCloseFloats=function(){{ try{{ var o=document.getElementById('sv_tb_delay_opts'); if(o) o.classList.remove('open'); var s=document.getElementById('sv_dm_scr_opts'); if(s) s.classList.remove('open'); var w=document.getElementById('sv_label_wrap'); if(w) w.classList.remove('open'); window.svSyncFloatState(); }}catch(e){{}} }};
   // custom select outside close (keep menu open)
   if(!window.__sv_tb_delay_out){{
     window.__sv_tb_delay_out=true;
     document.addEventListener('mousedown', function(e){{
-      var w=document.getElementById('sv_tb_delay_wrap'); var o=document.getElementById('sv_tb_delay_opts');
-      if(!w||!o||!o.classList.contains('open')) return;
       var t=e.target;
-      if(t && t.closest && (t.closest('#sv_tb_delay_wrap'))) return;
-      o.classList.remove('open');
+      var w=document.getElementById('sv_tb_delay_wrap'); var o=document.getElementById('sv_tb_delay_opts');
+      if(w&&o&&o.classList.contains('open') && !(t && t.closest && t.closest('#sv_tb_delay_wrap'))) o.classList.remove('open');
+      var sw=document.getElementById('sv_dm_scr_wrap'); var so=document.getElementById('sv_dm_scr_opts');
+      if(sw&&so&&so.classList.contains('open') && !(t && t.closest && t.closest('#sv_dm_scr_wrap'))) so.classList.remove('open');
     }}, true);
   }}
   // 兼容旧入口：直接切到对应设置分页
@@ -628,10 +640,32 @@ namespace SimpleVideo
 
         public string DeleteDlgHtml() => WebAssets.Get("dlg-delete.html");
 
+        internal static string BuildDanmakuScreenOptionsHtml(int selectedIdx, int screenCount)
+        {
+            int count = Math.Max(1, Math.Min(8, screenCount));
+            var sb = new System.Text.StringBuilder();
+            sb.Append("<div class='").Append(selectedIdx < 0 ? "active" : "").Append("' data-v='-1' onclick=\"window.svPickDmScreen(-1,'跟随主窗口')\">跟随主窗口</div>");
+            for (int i = 0; i < count; i++)
+            {
+                string nm = "显示器 " + (i + 1);
+                sb.Append("<div class='").Append(selectedIdx == i ? "active" : "").Append("' data-v='").Append(i).Append("' onclick=\"window.svPickDmScreen(").Append(i).Append(",'").Append(nm).Append("')\">").Append(nm).Append("</div>");
+            }
+            return sb.ToString();
+        }
+
         internal static Dictionary<string, string> MoreMenuTokens(AppConfig c)
         {
             int tbms = c.toolbar_hide_ms;
-            int dmMax = AppConfig.ClampOnly(c.danmaku?.max_count ?? AppConfig.DefMaxCount, AppConfig.MinMaxCount, AppConfig.MaxMaxCount);
+            var dm = c.danmaku ?? new DanmakuConfig();
+            int dmMax = AppConfig.ClampOnly(dm.max_count, AppConfig.MinMaxCount, AppConfig.MaxMaxCount);
+            int dmOp = AppConfig.Clamp(dm.opacity, AppConfig.MinDmOpacity, AppConfig.MaxDmOpacity, AppConfig.DefDmOpacity);
+            int dmFont = AppConfig.Clamp(dm.font_scale, AppConfig.MinDmFontScale, AppConfig.MaxDmFontScale, AppConfig.DefDmFontScale);
+            int dmLanes = AppConfig.Clamp(dm.lanes, AppConfig.MinDmLanes, AppConfig.MaxDmLanes, AppConfig.DefDmLanes);
+            int dmScr = dm.screen_index >= AppConfig.DefDmScreen ? dm.screen_index : AppConfig.DefDmScreen;
+            int scrCount = 1;
+            try { var all = Screen.AllScreens; if (all != null && all.Length > 0) scrCount = all.Length; } catch { }
+            string dmScrLabel = dmScr < 0 ? "跟随主窗口" : ("显示器 " + (dmScr + 1));
+            var ps = (c.presets != null && c.presets.Count >= 3) ? c.presets : AppConfig.CreateDefaultPresets();
             return WebAssets.Tokens(
                 ("OP", c.opacity),
                 ("HOLE", c.mouse_hole_radius),
@@ -642,8 +676,21 @@ namespace SimpleVideo
                 ("TBOPT10", tbms == 10000 ? " active" : ""),
                 ("TBOPT30", tbms == 30000 ? " active" : ""),
                 ("TBOPT60", tbms == 60000 ? " active" : ""),
+                ("P0NAME", System.Net.WebUtility.HtmlEncode(ps[0]?.name ?? "游戏攻略")),
+                ("P1NAME", System.Net.WebUtility.HtmlEncode(ps[1]?.name ?? "写码小窗")),
+                ("P2NAME", System.Net.WebUtility.HtmlEncode(ps[2]?.name ?? "默认全显")),
+                ("CHK_VO", c.video_only ? " checked" : ""),
+                ("CHK_SNAP", c.snap_to_edge ? " checked" : ""),
+                ("CHK_RATIO", c.lock_aspect_ratio ? " checked" : ""),
+                ("CHK_ANCHOR", c.edge_anchor_enabled ? " checked" : ""),
                 ("DMMAX", dmMax),
-                ("DMSTATE", (c.danmaku?.enabled ?? false) ? "开" : "关"),
+                ("DMOP", dmOp),
+                ("DMFONT", dmFont),
+                ("DMLANES", dmLanes),
+                ("DMSCREENLABEL", System.Net.WebUtility.HtmlEncode(dmScrLabel)),
+                ("DMSCREENOPTS", BuildDanmakuScreenOptionsHtml(dmScr, scrCount)),
+                ("CHK_DMMERGE", dm.merge_duplicates ? " checked" : ""),
+                ("DMSTATE", dm.enabled ? "开" : "关"),
                 ("LIVEDMSTATE", (c.live_danmaku?.enabled ?? false) ? "开" : "关"));
         }
 
@@ -684,6 +731,7 @@ namespace SimpleVideo
                 ("CHK_GIFT", d.gift_enabled ? " checked" : ""),
                 ("CHK_SYS", d.sys_enabled ? " checked" : ""),
                 ("CHK_COMMENT", d.comment_enabled ? " checked" : ""),
+                ("CHK_SC", d.sc_enabled ? " checked" : ""),
                 ("TOPON", d.position == "top" ? " active" : ""),
                 ("MIDON", d.position == "middle" ? " active" : ""),
                 ("BOTON", d.position == "bottom" ? " active" : ""),
@@ -710,6 +758,10 @@ namespace SimpleVideo
         ["next_episode"] = "下一集",
         ["speed_down"] = "减速0.5x",
         ["speed_up"] = "加速0.5x",
+        ["toggle_video_only"] = "纯净视频模式",
+        ["preset_1"] = "切换预设 1",
+        ["preset_2"] = "切换预设 2",
+        ["preset_3"] = "切换预设 3",
     };
     var icons = new Dictionary<string, string>
     {
@@ -727,6 +779,10 @@ namespace SimpleVideo
         ["next_episode"] = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><polygon points=\"5 4 15 12 5 20 5 4\"/><line x1=\"19\" y1=\"5\" x2=\"19\" y2=\"19\"/></svg>",
         ["speed_down"] = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M12 14l-4-4\"/><path d=\"M3.34 19a10 10 0 1 1 17.32 0\"/></svg>",
         ["speed_up"] = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M12 14l4-4\"/><path d=\"M3.34 19a10 10 0 1 1 17.32 0\"/></svg>",
+        ["toggle_video_only"] = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><polygon points=\"10 9 15 12 10 15 10 9\"/></svg>",
+        ["preset_1"] = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/></svg>",
+        ["preset_2"] = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/></svg>",
+        ["preset_3"] = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18M9 21V9\"/></svg>",
     };
     var rows = new System.Text.StringBuilder();
     foreach (var kv in names)

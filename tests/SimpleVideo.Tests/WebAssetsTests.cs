@@ -44,12 +44,12 @@ namespace SimpleVideo.Tests
         // 新增 audio-device-row.html 与 dlg-audio.html（弹窗版）。这两个数与金样一起随模板改动更新过。
         private static readonly Dictionary<string, int> ExpectedChars = new Dictionary<string, int>
         {
-            ["theme.css"] = 21972,
+            ["theme.css"] = 22851,
             ["dlg-add-label.html"] = 812,
             ["dlg-delete.html"] = 479,
-            ["more-menu.html"] = 5608,
+            ["more-menu.html"] = 9208,
             ["dlg-danmaku.html"] = 1352,
-            ["dlg-live-danmaku.html"] = 2037,
+            ["dlg-live-danmaku.html"] = 2232,
             ["dlg-hotkey.html"] = 278,
             ["toolbar-fav.html"] = 472,
             ["fav-item.html"] = 612,
@@ -66,13 +66,19 @@ namespace SimpleVideo.Tests
         {
             ["ACTION"] = "<ACTION>", ["ACTIVE"] = "<ACTIVE>", ["ADDR"] = "<ADDR>",
             ["BG"] = "<BG>", ["BOTON"] = "<BOTON>", ["CHK"] = "<CHK>",
-            ["CHK_COMMENT"] = "<CHK_COMMENT>", ["CHK_GIFT"] = "<CHK_GIFT>", ["CHK_SYS"] = "<CHK_SYS>",
+            ["CHK_ANCHOR"] = "<CHK_ANCHOR>", ["CHK_COMMENT"] = "<CHK_COMMENT>",
+            ["CHK_DMMERGE"] = "<CHK_DMMERGE>", ["CHK_GIFT"] = "<CHK_GIFT>",
+            ["CHK_RATIO"] = "<CHK_RATIO>", ["CHK_SC"] = "<CHK_SC>",
+            ["CHK_SNAP"] = "<CHK_SNAP>", ["CHK_SYS"] = "<CHK_SYS>", ["CHK_VO"] = "<CHK_VO>",
             ["COUNT"] = "<COUNT>", ["CUR_TITLE"] = "<CUR_TITLE>", ["DIAGSTATE"] = "<DIAGSTATE>",
-            ["DMMAX"] = "<DMMAX>", ["DMSTATE"] = "<DMSTATE>", ["DOMAIN"] = "<DOMAIN>",
+            ["DMFONT"] = "<DMFONT>", ["DMLANES"] = "<DMLANES>", ["DMMAX"] = "<DMMAX>",
+            ["DMOP"] = "<DMOP>", ["DMSCREENLABEL"] = "<DMSCREENLABEL>",
+            ["DMSCREENOPTS"] = "<DMSCREENOPTS>", ["DMSTATE"] = "<DMSTATE>", ["DOMAIN"] = "<DOMAIN>",
             ["DUR"] = "<DUR>", ["HOLE"] = "<HOLE>", ["ICON"] = "<ICON>",
             ["ICON_URL"] = "<ICON_URL>", ["IDX"] = "<IDX>", ["ITEMS"] = "<ITEMS>", ["LABEL"] = "<LABEL>",
             ["LETTER"] = "<LETTER>", ["LIVEDMSTATE"] = "<LIVEDMSTATE>", ["MIDON"] = "<MIDON>",
-            ["OP"] = "<OP>", ["ROWS"] = "<ROWS>", ["STAR_COLOR"] = "<STAR_COLOR>",
+            ["OP"] = "<OP>", ["P0NAME"] = "<P0NAME>", ["P1NAME"] = "<P1NAME>", ["P2NAME"] = "<P2NAME>",
+            ["ROWS"] = "<ROWS>", ["STAR_COLOR"] = "<STAR_COLOR>",
             ["STAR_SHADOW"] = "<STAR_SHADOW>", ["STAR_TITLE"] = "<STAR_TITLE>", ["TBLABEL"] = "<TBLABEL>",
             ["TBOPT0"] = "<TBOPT0>", ["TBOPT10"] = "<TBOPT10>", ["TBOPT30"] = "<TBOPT30>",
             ["TBOPT5"] = "<TBOPT5>", ["TBOPT60"] = "<TBOPT60>", ["TD"] = "<TD>",
@@ -196,6 +202,7 @@ namespace SimpleVideo.Tests
                 "toggle_hide", "toggle_immersive", "toggle_maximize",
                 "volume_up", "volume_down", "prev_episode", "next_episode",
                 "speed_down", "speed_up",
+                "toggle_video_only", "preset_1", "preset_2", "preset_3",
             };
             int n = Count(html, "data-action=\"");
             foreach (var k in keys) Assert.Contains("data-action=\"" + k + "\"", html);
