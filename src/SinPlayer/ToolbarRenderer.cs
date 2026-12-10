@@ -192,6 +192,8 @@ namespace SimpleVideo
   // 现改为 getBoundingClientRect 实测，必须两个方向都铺满视口 99% 才算网页全屏。
   window.svIsFs=function(){{ try{{
     if(document.fullscreenElement||document.webkitFullscreenElement) return true;
+    // 纯净视频模式刻意让 video 铺满小窗，不应被误判为「网页全屏」而把工具栏锁死隐藏
+    if(window.__svVideoOnly===true) return false;
     var v=document.querySelector('.bpx-player-container video,.bpx-player video,#bilibili-player video')||document.querySelector('video');
     if(!v||!v.videoWidth) return false;
     var iw=window.innerWidth, ih=window.innerHeight;

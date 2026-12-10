@@ -574,6 +574,7 @@ namespace SimpleVideo
     {
         public string name { get; set; } = "";
         public int[] geometry { get; set; }
+        public bool maximized { get; set; } = false;
         public int opacity { get; set; } = 100;
         public bool immersive { get; set; } = false;
         public int mouse_hole_radius { get; set; } = AppConfig.DefHole;

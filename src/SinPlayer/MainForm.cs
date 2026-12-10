@@ -489,6 +489,33 @@ namespace SimpleVideo
             try { if (edgeAnchor != null && !edgeAnchor.IsDisposed && edgeAnchor.Visible) edgeAnchor.Hide(); } catch { }
         }
 
+        /// <summary>
+        /// 跨多显示器（含混合 DPI）精准定位与缩放窗口：
+        /// WinForms 的 this.Bounds 在跨不同 DPI 屏幕移动时会触发 WM_DPICHANGED 自动缩放宽高，
+        /// 导致位置/尺寸漂移。这里直接使用物理像素 SetWindowPos 并在跨屏后二次锁定目标矩形。
+        /// </summary>
+        private void SetWindowBoundsExact(int x, int y, int w, int h)
+        {
+            if (w < AppConfig.MinWinW) w = AppConfig.MinWinW;
+            if (h < AppConfig.MinWinH) h = AppConfig.MinWinH;
+            if (IsHandleCreated)
+            {
+                NativeMethods.SetWindowPos(this.Handle, IntPtr.Zero, x, y, w, h,
+                    NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+                // 若刚才跨越了不同 DPI 显示器，WM_DPICHANGED 可能已改写尺寸，二次校正锁定精确像素
+                if (NativeMethods.GetWindowRect(this.Handle, out NativeMethods.RECT cur) &&
+                    (cur.Left != x || cur.Top != y || (cur.Right - cur.Left) != w || (cur.Bottom - cur.Top) != h))
+                {
+                    NativeMethods.SetWindowPos(this.Handle, IntPtr.Zero, x, y, w, h,
+                        NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+                }
+            }
+            else
+            {
+                this.Bounds = new Rectangle(x, y, w, h);
+            }
+        }
+
         internal void ApplyScenePreset(int index)
         {
             try
@@ -497,21 +524,54 @@ namespace SimpleVideo
                 var p = config.presets[index];
                 if (p == null) return;
 
-                // 1) 沉浸模式
-                if (immersive != p.immersive)
+                // 0) 先关闭设置模态弹窗并恢复全局热键：
+                // 否则切到带 immersive=true 的预设时，窗口立刻进入鼠标穿透，设置弹窗仍糊在画面上且热键被挂起，导致完全无法操作。
+                _modalOpen = false;
+                try { hotkeys?.Resume(); } catch { }
+                CloseAllPopups();
+
+                // 1) 若当前在沉浸模式而目标非沉浸，先退出沉浸恢复边框，避免边框切换影响后续几何定位
+                if (immersive && !p.immersive)
                 {
                     ToggleImmersive();
                 }
 
-                // 2) 窗口几何（非沉浸且预设指定了 geometry 时应用）
-                if (!immersive && p.geometry != null && p.geometry.Length == 4)
+                // 2) 恢复窗口位置与尺寸（兼容跨屏与混合 DPI），再恢复最大化状态
+                if (p.geometry != null && p.geometry.Length == 4)
                 {
-                    if (this.WindowState != FormWindowState.Normal) this.WindowState = FormWindowState.Normal;
-                    this.Bounds = new Rectangle(p.geometry[0], p.geometry[1], p.geometry[2], p.geometry[3]);
+                    if (this.WindowState != FormWindowState.Normal)
+                    {
+                        this.WindowState = FormWindowState.Normal;
+                        maximized = false;
+                    }
+                    SetWindowBoundsExact(p.geometry[0], p.geometry[1], p.geometry[2], p.geometry[3]);
                     config.geometry = new int[] { p.geometry[0], p.geometry[1], p.geometry[2], p.geometry[3] };
                 }
 
-                // 3) 透明度 & 挖空半径
+                if (p.maximized)
+                {
+                    if (this.WindowState != FormWindowState.Maximized)
+                    {
+                        this.WindowState = FormWindowState.Maximized;
+                    }
+                    maximized = true;
+                }
+                else
+                {
+                    if (this.WindowState == FormWindowState.Maximized)
+                    {
+                        this.WindowState = FormWindowState.Normal;
+                    }
+                    maximized = false;
+                }
+
+                // 3) 若目标需要沉浸模式，在窗口定位/最大化完成后再进入沉浸
+                if (!immersive && p.immersive)
+                {
+                    ToggleImmersive();
+                }
+
+                // 4) 透明度 & 挖空半径
                 config.opacity = AppConfig.ClampOnly(p.opacity, AppConfig.MinOpacity, AppConfig.MaxOpacity);
                 ApplyOpacity();
                 if (immersive) SetClickThrough(true);
@@ -525,7 +585,7 @@ namespace SimpleVideo
                     else { StopHoleTimer(); ClearHole(); }
                 }
 
-                // 4) 弹幕开关（按当前直播/点播模式同步）
+                // 5) 弹幕开关（按当前直播/点播模式同步，并同步目标显示器）
                 if (_isLive)
                 {
                     config.live_danmaku.enabled = p.danmaku_enabled;
@@ -536,14 +596,16 @@ namespace SimpleVideo
                     config.danmaku.enabled = p.danmaku_enabled;
                     projectionManager?.SetVodEnabled(p.danmaku_enabled);
                 }
+                try { projectionManager?.SyncHostScreen(); } catch { }
 
-                // 5) 纯净视频模式
+                // 6) 纯净视频模式
                 SetVideoOnly(p.video_only, silentToast: true);
 
                 ScheduleConfigSave();
                 RunJs("(function(){var hs=document.getElementById('sv_hole_slider');if(hs){hs.value='" + config.mouse_hole_radius + "';if(window.svPaintRange)window.svPaintRange(hs);}var hv=document.getElementById('sv_hole_val');if(hv)hv.textContent='" + config.mouse_hole_radius + "px';var dm=document.getElementById('sv_dm_enabled');if(dm)dm.checked=" + (config.danmaku.enabled ? "true" : "false") + ";var ldm=document.getElementById('sv_live_dm_enabled');if(ldm)ldm.checked=" + (config.live_danmaku.enabled ? "true" : "false") + ";var dms=document.getElementById('sv_dm_menu_state');if(dms)dms.textContent='（" + (config.danmaku.enabled ? "开" : "关") + "）';var ldms=document.getElementById('sv_live_dm_menu_state');if(ldms)ldms.textContent='（" + (config.live_danmaku.enabled ? "开" : "关") + "）';})()");
                 ShowToast("已切换预设：" + p.name);
-                Log("preset apply #" + index + " (" + p.name + ")");
+                string gLog = p.geometry != null && p.geometry.Length == 4 ? string.Join(",", p.geometry) : "keep";
+                Log("preset apply #" + index + " (" + p.name + ") geo=[" + gLog + "] max=" + p.maximized + " imm=" + p.immersive + " vo=" + p.video_only);
             }
             catch (Exception ex) { Log("ApplyScenePreset ERR: " + ex.Message); }
         }
@@ -555,10 +617,35 @@ namespace SimpleVideo
                 if (config?.presets == null || index < 0 || index >= config.presets.Count) return;
                 var p = config.presets[index];
                 if (p == null) return;
-                if (!immersive && this.WindowState == FormWindowState.Normal)
+
+                bool isMax = this.WindowState == FormWindowState.Maximized;
+                p.maximized = isMax;
+
+                // 无论当前是否沉浸或最大化，都记录真实物理像素坐标，避免切换预设后跳回旧屏幕/旧位置
+                if (!isMax && IsHandleCreated && NativeMethods.GetWindowRect(this.Handle, out NativeMethods.RECT rc))
+                {
+                    int w = rc.Right - rc.Left;
+                    int h = rc.Bottom - rc.Top;
+                    if (w >= AppConfig.MinWinW && h >= AppConfig.MinWinH)
+                        p.geometry = new int[] { rc.Left, rc.Top, w, h };
+                }
+                else if (isMax)
+                {
+                    // 最大化时记录当前所在显示器的基准位置与还原尺寸，确保恢复时先落在正确的显示器再最大化
+                    var scr = Screen.FromHandle(this.Handle).WorkingArea;
+                    var rb = this.RestoreBounds;
+                    int rw = rb.Width >= AppConfig.MinWinW ? rb.Width : AppConfig.DefWinW;
+                    int rh = rb.Height >= AppConfig.MinWinH ? rb.Height : AppConfig.DefWinH;
+                    // 若 RestoreBounds 已经落在当前屏幕内则沿用；否则放到当前屏幕工作区居中
+                    int rx = (rb.Left >= scr.Left - 50 && rb.Left < scr.Right - 50) ? rb.Left : (scr.Left + Math.Max(0, (scr.Width - rw) / 2));
+                    int ry = (rb.Top >= scr.Top - 50 && rb.Top < scr.Bottom - 50) ? rb.Top : (scr.Top + Math.Max(0, (scr.Height - rh) / 2));
+                    p.geometry = new int[] { rx, ry, rw, rh };
+                }
+                else
                 {
                     p.geometry = new int[] { this.Left, this.Top, this.Width, this.Height };
                 }
+
                 p.opacity = config.opacity;
                 p.immersive = immersive;
                 p.mouse_hole_radius = config.mouse_hole_radius;
@@ -566,7 +653,8 @@ namespace SimpleVideo
                 p.video_only = config.video_only;
                 ScheduleConfigSave();
                 ShowToast("已保存当前状态到「" + p.name + "」");
-                Log("preset save #" + index + " (" + p.name + ")");
+                string gLog = p.geometry != null ? string.Join(",", p.geometry) : "null";
+                Log("preset save #" + index + " (" + p.name + ") geo=[" + gLog + "] max=" + p.maximized + " imm=" + p.immersive + " vo=" + p.video_only);
             }
             catch (Exception ex) { Log("SaveCurrentToPreset ERR: " + ex.Message); }
         }
@@ -620,8 +708,18 @@ namespace SimpleVideo
   var cssId='sv_video_only_css';
   if(!document.getElementById(cssId)){
     var st=document.createElement('style'); st.id=cssId;
-    st.textContent='html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}[data-sv-vo-target=""1""]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;z-index:2147483630!important;background:#000!important;transform:none!important;}[data-sv-vo-target=""1""] video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important;}';
+    st.textContent='html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}'
+      + '[data-sv-vo-anc=""1""]{transform:none!important;filter:none!important;perspective:none!important;contain:none!important;overflow:visible!important;z-index:auto!important;}'
+      + '[data-sv-vo-target=""1""]{position:fixed!important;inset:0!important;left:0!important;top:0!important;right:0!important;bottom:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;z-index:2147483630!important;background:#000!important;transform:none!important;}'
+      + '[data-sv-vo-target=""1""] .bpx-player-primary-area,[data-sv-vo-target=""1""] .bpx-player-video-area,[data-sv-vo-target=""1""] .bpx-player-video-perch,[data-sv-vo-target=""1""] .bpx-player-video-wrap{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;}'
+      + '[data-sv-vo-target=""1""] video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important;}';
     document.head.appendChild(st);
+  }
+  function clearMarks(){
+    var els=document.querySelectorAll('[data-sv-vo-target=""1""]');
+    for(var i=0;i<els.length;i++) els[i].removeAttribute('data-sv-vo-target');
+    var ancs=document.querySelectorAll('[data-sv-vo-anc=""1""]');
+    for(var j=0;j<ancs.length;j++) ancs[j].removeAttribute('data-sv-vo-anc');
   }
   function pickTarget(){
     var sels=['.bpx-player-container','#bilibili-player','.live-player-mounter','.html5-video-player'];
@@ -632,14 +730,26 @@ namespace SimpleVideo
   }
   function apply(){
     if(!window.__svVideoOnly) return;
+    // 原生全屏期间主动让位，不与播放器全屏样式冲突
+    if(document.fullscreenElement || document.webkitFullscreenElement){ clearMarks(); return; }
     var t=pickTarget();
     if(!t) return;
     var old=document.querySelector('[data-sv-vo-target=""1""]');
-    if(old && old!==t) old.removeAttribute('data-sv-vo-target');
+    if(old && old!==t) clearMarks();
     t.setAttribute('data-sv-vo-target','1');
+    var p=t.parentElement;
+    while(p && p!==document.body && p!==document.documentElement){
+      p.setAttribute('data-sv-vo-anc','1');
+      p=p.parentElement;
+    }
   }
   window.__svVideoOnly=true;
   apply();
+  if(!window.__svVoFsBound){
+    window.__svVoFsBound=true;
+    document.addEventListener('fullscreenchange', function(){ try{ if(window.__svVideoOnly) apply(); }catch(e){} });
+    document.addEventListener('webkitfullscreenchange', function(){ try{ if(window.__svVideoOnly) apply(); }catch(e){} });
+  }
   if(!window.__svVoTimer){
     window.__svVoTimer=setInterval(function(){ try{ if(window.__svVideoOnly) apply(); }catch(e){} }, 1200);
   }
@@ -655,6 +765,8 @@ namespace SimpleVideo
   var st=document.getElementById('sv_video_only_css'); if(st) st.remove();
   var els=document.querySelectorAll('[data-sv-vo-target=""1""]');
   for(var i=0;i<els.length;i++) els[i].removeAttribute('data-sv-vo-target');
+  var ancs=document.querySelectorAll('[data-sv-vo-anc=""1""]');
+  for(var j=0;j<ancs.length;j++) ancs[j].removeAttribute('data-sv-vo-anc');
 }catch(e){}})()";
             RunJs(js);
         }
