@@ -219,8 +219,10 @@ namespace SimpleVideo
 
                 int cx = pt.X - rc.Left;
                 int cy = pt.Y - rc.Top;
-                // 4px 移动死区：避免手部微颤导致每帧重建大窗口 Region 冲击 DWM 合成管线
-                if (host.HoleActive && Math.Abs(cx - host.LastHoleX) < 4 && Math.Abs(cy - host.LastHoleY) < 4) return;
+                // 按挖空半径自适应微移死区（大半径 ≥250px 时 12px，小半径 4px）：
+                // 保持大半径挖空范围不变的同时大幅减少大椭圆 SetWindowRgn 对 DWM 视频合成的打断
+                int deadZone = r >= 250 ? 12 : 4;
+                if (host.HoleActive && Math.Abs(cx - host.LastHoleX) < deadZone && Math.Abs(cy - host.LastHoleY) < deadZone) return;
                 host.LastHoleX = cx;
                 host.LastHoleY = cy;
 

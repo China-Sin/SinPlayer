@@ -32,8 +32,6 @@ namespace SimpleVideo
                     " --disable-background-timer-throttling" +
                     " --disable-backgrounding-occluded-windows" +
                     " --disable-renderer-backgrounding" +
-                    " --enable-gpu-rasterization" +
-                    " --enable-zero-copy" +
                     " --media-cache-size=268435456";
                 webView.CreationProperties = props;
                 webView.CoreWebView2InitializationCompleted += (s, e) =>
