@@ -29,7 +29,12 @@ namespace SimpleVideo
                 // 关掉遮挡判定与后台节流后，这三件事一起消失。
                 props.AdditionalBrowserArguments =
                     "--disable-features=CalculateNativeWinOcclusion" +
-                    " --disable-background-timer-throttling";
+                    " --disable-background-timer-throttling" +
+                    " --disable-backgrounding-occluded-windows" +
+                    " --disable-renderer-backgrounding" +
+                    " --enable-gpu-rasterization" +
+                    " --enable-zero-copy" +
+                    " --media-cache-size=268435456";
                 webView.CreationProperties = props;
                 webView.CoreWebView2InitializationCompleted += (s, e) =>
                 {
@@ -157,23 +162,16 @@ namespace SimpleVideo
             }
         }
 
-        // 页面缩放：默认固定 100%（不随系统 DPI 放大）；全屏时乘 0.75（_fsShrink）；
-        // 下方工具栏用反向 CSS zoom（=1/页面zoom），保证全屏缩小后工具栏视觉大小不变。
-        // 全屏缩小必须走原生 ZoomFactor（等同浏览器 Ctrl+缩放，页内所有点击坐标自洽），
-        // 不能用 CSS zoom（Chromium 下 clientX 与 getBoundingClientRect 口径不一，进度条点击会跳一半）
+        // 页面缩放：固定 100%（不随系统 DPI 放大，全屏也不再缩到 0.75，避免视频帧多一层 GPU 离屏重采样开销）。
+        // _fsShrink 仅作为「当前是否处于原生全屏」状态标志，供 SyncEscapeSuppress（沉浸+全屏屏蔽 ESC）使用。
         private void ApplyUiScale()
         {
             try
             {
-                double raster = _fsShrink ? 0.75 : 1.0;
-                double zoom = Math.Round(raster, 3);
-                if (zoom < 0.25) zoom = 0.25; if (zoom > 5) zoom = 5;
-                webView.ZoomFactor = zoom;
-                _tbZoomComp = Math.Round(1.0 / zoom, 4);
-                if (_tbZoomComp < 0.2) _tbZoomComp = 0.2; if (_tbZoomComp > 5) _tbZoomComp = 5;
-                string k = _tbZoomComp.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                RunJs("(function(){window.__svTbZoom=" + k + ";var tb=document.getElementById('sv_toolbar');if(tb)tb.style.zoom=" + k + ";})()");
-                Log("ui scale: fs=" + (_fsShrink ? 1 : 0) + " zoom=" + zoom.ToString("0.###") + " tbzoom=" + k);
+                webView.ZoomFactor = 1.0;
+                _tbZoomComp = 1.0;
+                RunJs("(function(){window.__svTbZoom=1;var tb=document.getElementById('sv_toolbar');if(tb)tb.style.zoom=1;})()");
+                Log("ui scale: fs=" + (_fsShrink ? 1 : 0) + " zoom=1 tbzoom=1");
             }
             catch (Exception ex) { Log("ApplyUiScale ERR: " + ex); }
         }
@@ -554,8 +552,7 @@ window.svApi = {
                             if (sh != _fsShrink)
                             {
                                 _fsShrink = sh;
-                                Log("fullscreen shrink -> " + (sh ? "on" : "off"));
-                                ApplyUiScale();
+                                Log("fullscreen state -> " + (sh ? "on" : "off"));
                                 SyncEscapeSuppress(); // FIX-20260916d: 全屏状态变化要重算「ESC 是否屏蔽」
                             }
                         }
