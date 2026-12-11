@@ -242,8 +242,8 @@ namespace SimpleVideo
             configSaveTimer = new System.Windows.Forms.Timer { Interval = 500 };
             configSaveTimer.Tick += (s, e) => { configSaveTimer.Stop(); config.Save(); };
 
-            // 沉浸模式鼠标挖空：按需启动，16ms 轮询
-            holeTimer = new System.Windows.Forms.Timer { Interval = 16 };
+            // 沉浸模式鼠标挖空：按需启动，33ms (~30fps) 轮询，兼顾丝滑与 DWM 合成压力
+            holeTimer = new System.Windows.Forms.Timer { Interval = 33 };
             holeTimer.Tick += (s, e) => ApplyMouseHole();
         }
 
@@ -1086,6 +1086,7 @@ namespace SimpleVideo
             //（窗口其实被 Show 出来了，但还是最小化状态，看不见也没法压在别人上面）。
             // 这里改成无条件复位三件事：可见、hidden 标记、最小化态。
             HideEdgeAnchor();
+            if (webView != null && !webView.Visible) webView.Visible = true;
             this.Show();
             hidden = false;
             if (this.WindowState == FormWindowState.Minimized) this.WindowState = FormWindowState.Normal;

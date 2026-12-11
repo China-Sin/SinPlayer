@@ -98,6 +98,8 @@ namespace SimpleVideo
             {
                 StopHoleTimer(host);
                 ClearHole(host);
+                // 隐藏窗口时同步隐藏 WebView2 控件，让 Chromium GPU 进程停止画面合成降载（音频继续播放）
+                if (host.WebView != null && host.WebView.Visible) host.WebView.Visible = false;
                 host.Hide();
                 host.Hidden = true;
                 host.ShowEdgeAnchorIfEnabled();
@@ -217,7 +219,8 @@ namespace SimpleVideo
 
                 int cx = pt.X - rc.Left;
                 int cy = pt.Y - rc.Top;
-                if (host.HoleActive && cx == host.LastHoleX && cy == host.LastHoleY) return;
+                // 4px 移动死区：避免手部微颤导致每帧重建大窗口 Region 冲击 DWM 合成管线
+                if (host.HoleActive && Math.Abs(cx - host.LastHoleX) < 4 && Math.Abs(cy - host.LastHoleY) < 4) return;
                 host.LastHoleX = cx;
                 host.LastHoleY = cy;
 
@@ -233,7 +236,8 @@ namespace SimpleVideo
                 NativeMethods.DeleteObject(holeRgn);
                 if (!combined) { NativeMethods.DeleteObject(winRgn); return; }
                 // SetWindowRgn 成功时系统接管 region；失败时所有权仍在我们手里，必须删掉，否则漏 GDI 句柄
-                if (NativeMethods.SetWindowRgn(host.Handle, winRgn, true) == 0)
+                // bRedraw=false：DWM 合成窗口无需强制同步整窗 GDI 重绘，避免拖死 WebView2 GPU 进程
+                if (NativeMethods.SetWindowRgn(host.Handle, winRgn, false) == 0)
                 {
                     NativeMethods.DeleteObject(winRgn);
                     if (host.HoleActive) ClearHole(host);

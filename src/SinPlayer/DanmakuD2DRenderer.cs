@@ -63,6 +63,7 @@ namespace SimpleVideo
         private const uint DXGI_SCALING_STRETCH = 0;
         private const uint DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL = 3;
         private const uint DXGI_ALPHA_MODE_PREMULTIPLIED = 1;
+        private const uint DXGI_PRESENT_DO_NOT_WAIT = 0x00000008;
         private const uint D2D1_BITMAP_OPTIONS_TARGET_CANNOT_DRAW = 3; // TARGET(1) | CANNOT_DRAW(2)
         private const uint D2D1_BITMAP_INTERPOLATION_MODE_LINEAR = 1;
 
@@ -75,6 +76,7 @@ namespace SimpleVideo
         private const int D2DERR_RECREATE_TARGET = unchecked((int)0x8899000C);
         private const int DXGI_ERROR_DEVICE_REMOVED = unchecked((int)0x887A0005);
         private const int DXGI_ERROR_DEVICE_RESET = unchecked((int)0x887A0007);
+        private const int DXGI_ERROR_WAS_STILL_DRAWING = unchecked((int)0x887A000A);
 
         private static Guid IID_IDXGIDevice = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
         private static Guid IID_IDXGIFactory2 = new Guid("50c83a1c-e072-4c48-87b0-3630fa36a6d0");
@@ -323,7 +325,7 @@ namespace SimpleVideo
                         SampleCount = 1,
                         SampleQuality = 0,
                         BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                        BufferCount = 2,
+                        BufferCount = 3,
                         Scaling = DXGI_SCALING_STRETCH,
                         SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                         AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED,
@@ -352,7 +354,7 @@ namespace SimpleVideo
                     VtblContextSetTarget(_d2dContext, IntPtr.Zero);
                     SafeRelease(ref _d2dTargetBitmap);
 
-                    int hr = VtblSwapChainResizeBuffers(_swapChain, 2, (uint)width, (uint)height, DXGI_FORMAT_B8G8R8A8_UNORM, 0);
+                    int hr = VtblSwapChainResizeBuffers(_swapChain, 3, (uint)width, (uint)height, DXGI_FORMAT_B8G8R8A8_UNORM, 0);
                     if (hr < 0)
                     {
                         if (IsDeviceLostHr(hr)) return RecoverFromDeviceLost();
@@ -555,8 +557,10 @@ namespace SimpleVideo
             int hr = VtblRenderTargetEndDraw(_d2dContext, null, null);
             if (hr >= 0)
             {
-                // SyncInterval=0：绝不阻塞 WinForms UI 消息泵与全局低级热键钩子
-                hr = VtblSwapChainPresent(_swapChain, 0, 0);
+                // SyncInterval=0 + DO_NOT_WAIT：GPU/DWM 忙时直接跳过本帧（返回 DXGI_ERROR_WAS_STILL_DRAWING），
+                // 绝不阻塞 WinForms UI 线程 2000ms 而拖死全局低级键盘/鼠标钩子
+                hr = VtblSwapChainPresent(_swapChain, 0, DXGI_PRESENT_DO_NOT_WAIT);
+                if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return true;
             }
             if (hr < 0 && IsDeviceLostHr(hr))
             {

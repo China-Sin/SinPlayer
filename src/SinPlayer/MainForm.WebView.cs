@@ -29,9 +29,7 @@ namespace SimpleVideo
                 // 关掉遮挡判定与后台节流后，这三件事一起消失。
                 props.AdditionalBrowserArguments =
                     "--disable-features=CalculateNativeWinOcclusion" +
-                    " --disable-background-timer-throttling" +
-                    " --disable-backgrounding-occluded-windows" +
-                    " --disable-renderer-backgrounding";
+                    " --disable-background-timer-throttling";
                 webView.CreationProperties = props;
                 webView.CoreWebView2InitializationCompleted += (s, e) =>
                 {
