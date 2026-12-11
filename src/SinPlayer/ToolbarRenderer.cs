@@ -76,6 +76,7 @@ namespace SimpleVideo
             public bool lock_aspect_ratio { get; set; }
             public bool edge_anchor_enabled { get; set; }
             public bool video_only { get; set; }
+            public bool cpu_render_mode { get; set; }
             public List<ScenePreset> presets { get; set; }
         }
 
@@ -95,6 +96,7 @@ namespace SimpleVideo
                     lock_aspect_ratio = c.lock_aspect_ratio,
                     edge_anchor_enabled = c.edge_anchor_enabled,
                     video_only = c.video_only,
+                    cpu_render_mode = c.cpu_render_mode,
                     presets = c.presets,
                 });
             }
@@ -685,6 +687,7 @@ namespace SimpleVideo
                 ("CHK_SNAP", c.snap_to_edge ? " checked" : ""),
                 ("CHK_RATIO", c.lock_aspect_ratio ? " checked" : ""),
                 ("CHK_ANCHOR", c.edge_anchor_enabled ? " checked" : ""),
+                ("CHK_CPU", c.cpu_render_mode ? " checked" : ""),
                 ("DMMAX", dmMax),
                 ("DMOP", dmOp),
                 ("DMFONT", dmFont),

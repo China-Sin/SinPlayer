@@ -690,6 +690,15 @@ namespace SimpleVideo
 
         internal void ToggleVideoOnly() => SetVideoOnly(!config.video_only, silentToast: false);
 
+        internal void ToggleCpuRenderMode()
+        {
+            config.cpu_render_mode = !config.cpu_render_mode;
+            ScheduleConfigSave();
+            RunJs("(function(){var el=document.getElementById('sv_cpu_render');if(el)el.checked=" + (config.cpu_render_mode ? "true" : "false") + ";})()");
+            ShowToast("游戏高负载模式 " + (config.cpu_render_mode ? "已开启（重启生效）" : "已关闭（重启生效）"));
+            Log("cpu_render_mode -> " + config.cpu_render_mode);
+        }
+
         internal void SetVideoOnly(bool enabled, bool silentToast = false)
         {
             config.video_only = enabled;

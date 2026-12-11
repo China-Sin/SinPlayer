@@ -27,12 +27,17 @@ namespace SimpleVideo
                 // ②网页内部点不动（输入事件也被延迟处理）；③鼠标移到窗口上光标不刷新/不可见
                 // （B 站播放器会把光标设为 none，而恢复光标依赖主线程处理 mousemove）。
                 // 关掉遮挡判定与后台节流后，这三件事一起消失。
-                props.AdditionalBrowserArguments =
+                string extraArgs =
                     "--disable-features=CalculateNativeWinOcclusion" +
                     " --disable-background-timer-throttling" +
                     " --disable-backgrounding-occluded-windows" +
-                    " --disable-renderer-backgrounding" +
-                    " --media-cache-size=268435456";
+                    " --disable-renderer-backgrounding";
+                if (config != null && config.cpu_render_mode)
+                {
+                    extraArgs += " --disable-gpu --disable-gpu-compositing";
+                    InitLog.Write("webview render mode=CPU(game-safe)");
+                }
+                props.AdditionalBrowserArguments = extraArgs;
                 webView.CreationProperties = props;
                 webView.CoreWebView2InitializationCompleted += (s, e) =>
                 {
@@ -221,6 +226,7 @@ window.svApi = {
   lock_ratio_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'lock_ratio_toggle'})); },
   edge_anchor_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'edge_anchor_toggle'})); },
   video_only_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'video_only_toggle'})); },
+  cpu_render_toggle: function(){ window.chrome.webview.postMessage(JSON.stringify({fn:'cpu_render_toggle'})); },
   live_chat_log: function(m){ window.chrome.webview.postMessage(JSON.stringify({fn:'live_chat_log', args:[m]})); },
   toolbar_delay: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'toolbar_delay', args:[v]})); },
   fs_zoom: function(v){ window.chrome.webview.postMessage(JSON.stringify({fn:'fs_zoom', args:[v]})); },
@@ -538,6 +544,7 @@ window.svApi = {
                     case "lock_ratio_toggle": ToggleLockAspectRatio(); break;
                     case "edge_anchor_toggle": ToggleEdgeAnchor(); break;
                     case "video_only_toggle": ToggleVideoOnly(); break;
+                    case "cpu_render_toggle": ToggleCpuRenderMode(); break;
                     case "live_chat_log": LogLiveChat(GetArg(msg, 0)); break;
                     case "danmaku_fetch": _ = RefreshDanmakuForCurrentUrl(); break;
                     case "seek_diag": Log("seekdiag " + GetArg(msg, 0)); break;

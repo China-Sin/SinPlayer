@@ -86,6 +86,8 @@ namespace SimpleVideo
         public bool lock_aspect_ratio { get; set; } = false;
         public bool edge_anchor_enabled { get; set; } = true;
         public bool video_only { get; set; } = false;
+        // 游戏高负载模式：启用 WebView2 CPU 软渲染（--disable-gpu --disable-gpu-compositing），避开被 3D 游戏占满的 GPU 3D 队列（重启生效）
+        public bool cpu_render_mode { get; set; } = false;
         // 场景预设（默认 3 套：游戏攻略 / 写码小窗 / 默认全显），可一键切换并覆写保存当前状态
         public List<ScenePreset> presets { get; set; } = CreateDefaultPresets();
         // 弹幕投影配置（点播）
