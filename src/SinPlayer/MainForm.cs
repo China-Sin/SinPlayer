@@ -694,8 +694,9 @@ namespace SimpleVideo
         {
             config.cpu_render_mode = !config.cpu_render_mode;
             ScheduleConfigSave();
+            try { danmakuOverlay?.SetPreferWarp(config.cpu_render_mode); } catch { }
             RunJs("(function(){var el=document.getElementById('sv_cpu_render');if(el)el.checked=" + (config.cpu_render_mode ? "true" : "false") + ";})()");
-            ShowToast("游戏高负载模式 " + (config.cpu_render_mode ? "已开启（重启生效）" : "已关闭（重启生效）"));
+            ShowToast("游戏高负载模式 " + (config.cpu_render_mode ? "已开启（弹幕已即时切换，网页重启生效）" : "已关闭（重启生效）"));
             Log("cpu_render_mode -> " + config.cpu_render_mode);
         }
 

@@ -142,7 +142,7 @@ namespace SimpleVideo
             _font = new Font("Microsoft YaHei", dynFont, FontStyle.Bold, GraphicsUnit.Pixel);
             _gdiFontFamily = _font.FontFamily;
             _fontHeight = _font.Height;
-            _d2d = DanmakuD2DRenderer.TryCreate(_font);
+            _d2d = DanmakuD2DRenderer.TryCreate(_font, cfg != null && cfg.cpu_render_mode);
 
             this.FormBorderStyle = FormBorderStyle.None;
             this.ShowInTaskbar = false;
@@ -319,6 +319,19 @@ namespace SimpleVideo
                 try { this.Opacity = _dmOpacity / 100.0; } catch { }
             }
             UpdateGeometry();
+        }
+
+        public void SetPreferWarp(bool preferWarp)
+        {
+            try
+            {
+                if (_d2d != null)
+                {
+                    _d2d.SetPreferWarp(preferWarp);
+                    if (IsHandleCreated) RenderCurrentSnapshot();
+                }
+            }
+            catch { }
         }
 
         public void SetMergeDuplicates(bool enabled)

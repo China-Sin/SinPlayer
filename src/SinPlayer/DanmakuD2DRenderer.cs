@@ -68,7 +68,7 @@ namespace SimpleVideo
         private const uint D2D1_BITMAP_INTERPOLATION_MODE_LINEAR = 1;
 
         private const int D3D_DRIVER_TYPE_HARDWARE = 1;
-        private const int D3D_DRIVER_TYPE_WARP = 2;
+        private const int D3D_DRIVER_TYPE_WARP = 5;
         private const uint D3D11_CREATE_DEVICE_SINGLETHREADED = 0x1;
         private const uint D3D11_CREATE_DEVICE_BGRA_SUPPORT = 0x20;
         private const uint D3D11_SDK_VERSION = 7;
@@ -178,6 +178,11 @@ namespace SimpleVideo
         private int _height;
         private bool _disposed;
         private bool _isWarp;
+        private bool _preferWarp;
+        private int _hwSlowStreak;
+        private long _skipRenderUntilTick;
+        private const int HwSlowThresholdMs = 150;
+        private const int HwSlowStreakLimit = 3;
 
         private Font _font;
         private FontFamily _fontFamily;
@@ -198,9 +203,9 @@ namespace SimpleVideo
 
         private DanmakuD2DRenderer() { }
 
-        public static DanmakuD2DRenderer TryCreate(Font font)
+        public static DanmakuD2DRenderer TryCreate(Font font, bool preferWarp = false)
         {
-            var r = new DanmakuD2DRenderer();
+            var r = new DanmakuD2DRenderer { _preferWarp = preferWarp };
             r.SetFont(font);
             if (!r.InitDeviceStack())
             {
@@ -208,6 +213,24 @@ namespace SimpleVideo
                 return null;
             }
             return r;
+        }
+
+        public bool SetPreferWarp(bool preferWarp)
+        {
+            if (_disposed) return false;
+            _preferWarp = preferWarp;
+            if (preferWarp && !_isWarp)
+                return RecreateDeviceMode("cpu-mode-on");
+            if (!preferWarp && _isWarp)
+                return RecreateDeviceMode("cpu-mode-off");
+            return true;
+        }
+
+        public bool SwitchToWarp(string reason)
+        {
+            if (_disposed || _isWarp) return _isWarp;
+            _preferWarp = true;
+            return RecreateDeviceMode(reason ?? "auto-warp");
         }
 
         public void SetFont(Font font)
@@ -231,14 +254,31 @@ namespace SimpleVideo
             {
                 uint flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED;
                 int fl;
-                int hr = D3D11CreateDevice(IntPtr.Zero, D3D_DRIVER_TYPE_HARDWARE, IntPtr.Zero, flags,
-                    IntPtr.Zero, 0, D3D11_SDK_VERSION, out _d3dDevice, out fl, out _d3dContext);
-                _isWarp = false;
-                if (hr < 0 || _d3dDevice == IntPtr.Zero)
+                int hr;
+                if (_preferWarp)
                 {
+                    // 游戏高负载模式 / GPU 队列拥堵保护：直接走 WARP（CPU SIMD 软光栅），完全避开被 3D 游戏占满的 GPU 3D 队列
                     hr = D3D11CreateDevice(IntPtr.Zero, D3D_DRIVER_TYPE_WARP, IntPtr.Zero, flags,
                         IntPtr.Zero, 0, D3D11_SDK_VERSION, out _d3dDevice, out fl, out _d3dContext);
                     _isWarp = true;
+                    if (hr < 0 || _d3dDevice == IntPtr.Zero)
+                    {
+                        hr = D3D11CreateDevice(IntPtr.Zero, D3D_DRIVER_TYPE_HARDWARE, IntPtr.Zero, flags,
+                            IntPtr.Zero, 0, D3D11_SDK_VERSION, out _d3dDevice, out fl, out _d3dContext);
+                        _isWarp = false;
+                    }
+                }
+                else
+                {
+                    hr = D3D11CreateDevice(IntPtr.Zero, D3D_DRIVER_TYPE_HARDWARE, IntPtr.Zero, flags,
+                        IntPtr.Zero, 0, D3D11_SDK_VERSION, out _d3dDevice, out fl, out _d3dContext);
+                    _isWarp = false;
+                    if (hr < 0 || _d3dDevice == IntPtr.Zero)
+                    {
+                        hr = D3D11CreateDevice(IntPtr.Zero, D3D_DRIVER_TYPE_WARP, IntPtr.Zero, flags,
+                            IntPtr.Zero, 0, D3D11_SDK_VERSION, out _d3dDevice, out fl, out _d3dContext);
+                        _isWarp = true;
+                    }
                 }
                 if (hr < 0 || _d3dDevice == IntPtr.Zero) return false;
 
@@ -280,7 +320,7 @@ namespace SimpleVideo
                 hr = DCompositionCreateDevice(_dxgiDevice, ref iidDComp, out _dcompDevice);
                 if (hr < 0 || _dcompDevice == IntPtr.Zero) return false;
 
-                InitLog.Write("danmaku d2d init ok mode=" + (_isWarp ? "WARP" : "HW") + " fl=0x" + fl.ToString("X"));
+                InitLog.Write("danmaku d2d init ok mode=" + (_isWarp ? (_preferWarp ? "WARP(cpu-mode)" : "WARP") : "HW") + " fl=0x" + fl.ToString("X"));
                 return true;
             }
             catch (Exception ex)
@@ -529,7 +569,10 @@ namespace SimpleVideo
         public bool Render(DrawInstance[] instances, int count, float opacity = 1.0f)
         {
             if (_disposed || !IsBound) return false;
+            long nowTick = Environment.TickCount64;
+            if (_skipRenderUntilTick > nowTick) return true;
             float op = opacity < 0.05f ? 0.05f : (opacity > 1.0f ? 1.0f : opacity);
+            long t0 = !_isWarp ? Environment.TickCount64 : 0;
 
             VtblRenderTargetBeginDraw(_d2dContext);
             var clear = new D2D1_COLOR_F { R = 0f, G = 0f, B = 0f, A = 0f };
@@ -560,14 +603,52 @@ namespace SimpleVideo
                 // SyncInterval=0 + DO_NOT_WAIT：GPU/DWM 忙时直接跳过本帧（返回 DXGI_ERROR_WAS_STILL_DRAWING），
                 // 绝不阻塞 WinForms UI 线程 2000ms 而拖死全局低级键盘/鼠标钩子
                 hr = VtblSwapChainPresent(_swapChain, 0, DXGI_PRESENT_DO_NOT_WAIT);
-                if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return true;
+                if (hr == DXGI_ERROR_WAS_STILL_DRAWING)
+                {
+                    // 短暂退避 ~2 帧，避免每 16ms 继续往满载 GPU 队列塞命令
+                    _skipRenderUntilTick = Environment.TickCount64 + 32;
+                    return true;
+                }
             }
             if (hr < 0 && IsDeviceLostHr(hr))
             {
                 RecoverFromDeviceLost();
                 return false;
             }
+            if (!_isWarp && hr >= 0)
+            {
+                long elapsed = Environment.TickCount64 - t0;
+                if (elapsed >= HwSlowThresholdMs)
+                {
+                    _hwSlowStreak++;
+                    InitLog.Write("danmaku d2d hw slow " + elapsed + "ms (streak=" + _hwSlowStreak + ")");
+                    if (_hwSlowStreak >= HwSlowStreakLimit)
+                    {
+                        SwitchToWarp("hw-stall-" + elapsed + "ms");
+                    }
+                }
+                else if (elapsed < 50 && _hwSlowStreak > 0)
+                {
+                    _hwSlowStreak = 0;
+                }
+            }
             return hr >= 0;
+        }
+
+        private bool RecreateDeviceMode(string reason)
+        {
+            InitLog.Write("danmaku d2d switch mode -> " + (_preferWarp ? "WARP" : "HW") + " reason=" + reason);
+            _hwSlowStreak = 0;
+            _skipRenderUntilTick = 0;
+            IntPtr savedHwnd = _hwnd;
+            int w = _width, h = _height;
+            ReleaseAllGpuSpritesOnly();
+            ReleaseWindowTargets();
+            ReleaseDeviceStack();
+            _hwnd = IntPtr.Zero;
+            if (!InitDeviceStack()) return false;
+            if (savedHwnd != IntPtr.Zero && w > 0 && h > 0) return BindOrResize(savedHwnd, w, h);
+            return true;
         }
 
         private static bool IsDeviceLostHr(int hr)

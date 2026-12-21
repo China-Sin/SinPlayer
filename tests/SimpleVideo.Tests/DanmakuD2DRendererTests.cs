@@ -107,5 +107,39 @@ namespace SimpleVideo.Tests
             Assert.NotEqual(0, ex & NativeMethods.WS_EX_LAYERED);
             Assert.NotEqual(0, ex & 0x00200000); // WS_EX_NOREDIRECTIONBITMAP
         }
+
+        [Fact]
+        public void D2D渲染器_游戏高负载模式直走WARP且支持热切换()
+        {
+            using var font = new Font("Microsoft YaHei", 32, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var d2d = DanmakuD2DRenderer.TryCreate(font, preferWarp: true);
+            Assert.NotNull(d2d);
+            Assert.True(d2d.IsWarp);
+
+            using var form = new HostTestForm
+            {
+                FormBorderStyle = FormBorderStyle.None,
+                ShowInTaskbar = false,
+                StartPosition = FormStartPosition.Manual,
+                Bounds = new Rectangle(0, 0, 1280, 200)
+            };
+            Assert.True(d2d.BindOrResize(form.Handle, 1280, 200));
+            Assert.True(d2d.IsBound);
+
+            var sp = d2d.AcquireSprite("WARP弹幕测试", 0xFFFFFFFF, false);
+            Assert.NotEqual(IntPtr.Zero, sp.GpuBitmap);
+            var arr = new[] { new DanmakuD2DRenderer.DrawInstance { Sprite = sp, X = 100, Y = 20 } };
+            Assert.True(d2d.Render(arr, 1));
+
+            // 切换到 HW 再热切回 WARP（模拟运行中切换或自动防卡顿降级）
+            Assert.True(d2d.SetPreferWarp(false));
+            Assert.True(d2d.IsBound);
+            Assert.True(d2d.Render(arr, 1));
+            Assert.True(d2d.SwitchToWarp("test-stall"));
+            Assert.True(d2d.IsWarp);
+            Assert.True(d2d.IsBound);
+            Assert.True(d2d.Render(arr, 1));
+            d2d.ReleaseSprite(sp);
+        }
     }
 }
